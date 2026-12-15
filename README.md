@@ -21,6 +21,8 @@
   <a href="https://discord.gg/662VDDmDc"><img src="https://img.shields.io/badge/Discord-Join%20community-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-agentrail-co-agentrail-af79c270/badge.svg)](https://www.tensorblock.co/mcp/servers/github-agentrail-co-agentrail-af79c270)
+
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="#open-source-vs-agentrail-cloud">Open Source vs. Cloud</a> ·
