@@ -29,13 +29,17 @@ command returns, open <http://localhost:3000>, choose **Sign up**, and create
 the first account. The verification email lands in the bundled Mailpit inbox
 at <http://127.0.0.1:8025>; open the link there to verify the address.
 
-`docker compose ps` shows every service and its health. `init-secrets` and
+`docker compose ps --all` shows every service and its health. `init-secrets` and
 `migrate` show `Exited (0)`: they are one-shot jobs that ran successfully.
 
 After verifying your email, run `agentrail login --server http://localhost:3000`
 and open the device sign-in link the CLI prints. Sign in with the account you
 created and approve the CLI. If you changed `AGENTRAIL_PUBLIC_URL`, use that
 origin as the value of `--server`.
+
+For an MCP client, use `<origin>/mcp` for full access or
+`<origin>/mcp/readonly` for read-only access. With the default settings these
+are `http://localhost:3000/mcp` and `http://localhost:3000/mcp/readonly`.
 
 ## What runs
 
@@ -68,11 +72,32 @@ setting, then apply it with `docker compose up -d`.
   `https://agentrail.example.com`. Plain `http` is accepted only on
   `localhost`. To serve a real hostname, put a TLS-terminating reverse proxy
   in front of port 3000 and set this to its `https` origin.
-- `AGENTRAIL_WEB_PORT`: the host port for the web app. If you access it directly on a different port, set `AGENTRAIL_PUBLIC_URL` to the matching origin.
+- `AGENTRAIL_ALLOW_SIGNUPS` defaults to `true`. After creating the first
+  account, set it to `false` to close public signup. Existing accounts can
+  still sign in. A teammate with a pending, unexpired invitation can create
+  an account with the invited address, verify it and accept the invitation.
+  Other signup attempts receive HTTP 403.
+- `AGENTRAIL_WEB_BIND` and `AGENTRAIL_WEB_PORT`: the host address and port for
+  the web app (`127.0.0.1:3000` by default). Keep it bound to `127.0.0.1` behind
+  a TLS-terminating reverse proxy and set `TRUST_PROXY_HEADERS=true` so the
+  proxy's `X-Forwarded-For` header is honored for IP rate limits. Without
+  `TRUST_PROXY_HEADERS=true`, incoming `X-Forwarded-For` headers are stripped.
+- `INNGEST_REALTIME_BASE_URL` (optional): browser-reachable origin for your
+  self-hosted Inngest Realtime endpoint if you want live token streaming in Ask
+  Agentrail (defaults to `http://localhost:${AGENTRAIL_INNGEST_PORT:-8288}` in
+  Compose). If unset outside Compose, self-hosted deployments refuse to mint
+  realtime tokens rather than falling back to Inngest Cloud.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_SECURE`, `SMTP_USER`,
   `SMTP_PASS`: your mail relay. Until these are set, verification, password
-  reset and invitation emails go only to Mailpit and are never delivered.
+  reset and invitation emails, journey alerts and daily summaries go only
+  to Mailpit. It never delivers them to external addresses.
   `SMTP_USER` and `SMTP_PASS` are set together or not at all.
+
+> **Open sign-up warning.** With the default settings, anyone who can
+> reach the web origin and verify an email address through your relay can
+> create an account and organization and consume any configured `OPENAI_API_KEY`
+> or `ANTHROPIC_API_KEY`. Close public signup or restrict network access
+> before exposing the stack.
 
 Mailpit is for local evaluation only: anyone who can open its inbox can read
 every sign-in link and take over any account. For a deployment reachable from
@@ -82,6 +107,34 @@ copy of `docker-compose.yml`.
 
 Leave an unused setting commented out rather than empty: the API refuses an
 empty value.
+
+### HTTPS with Caddy
+
+Point `agentrail.example.com` at the host and allow inbound TCP ports 80 and 443.
+With Caddy running on that host, put this in its Caddyfile and reload Caddy.
+Replace the example hostname in both files.
+
+```caddyfile
+agentrail.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Keep the web port on loopback so only the proxy can supply a client IP.
+Caddy sets `X-Forwarded-For` for each request. Set these values in `.env`
+and run `docker compose up -d --wait` after creating your first account.
+
+```sh
+AGENTRAIL_PUBLIC_URL=https://agentrail.example.com
+AGENTRAIL_WEB_BIND=127.0.0.1
+TRUST_PROXY_HEADERS=true
+AGENTRAIL_ALLOW_SIGNUPS=false
+```
+
+Open `https://agentrail.example.com` and sign in. The same proxy serves
+`https://agentrail.example.com/mcp` and `https://agentrail.example.com/mcp/readonly`.
+**Never expose port 8288 publicly.** It serves the Inngest control plane.
+Keep it on loopback even if you configure a separate realtime endpoint.
 
 ### Secrets
 
@@ -112,10 +165,16 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+Brand Vault research needs `ANTHROPIC_API_KEY`. Without it, including with
+only an OpenAI key, setup finishes without drafting a vault or workflows.
+After adding the key and recreating the API, start research from Brand Vault.
+
 The API uses these keys for its AI-assisted features. When the simulations
 profile is enabled, Compose also passes both keys to the credential gateway,
 which sends run requests to the configured providers. Providers bill your
-account.
+account. The gateway also accepts `GEMINI_API_KEY`, `XAI_API_KEY`,
+`DEEPSEEK_API_KEY`, `CURSOR_API_KEY` and `META_API_KEY` for their respective
+providers.
 
 ## Simulations (optional, `--profile simulations`)
 
@@ -137,7 +196,11 @@ Before the first start:
 
    Choose agents whose providers you can access. Use `--only codex` for
    OpenAI alone, or `--only claude-code` for Anthropic alone. Include
-   `browser` in the list for browser runs. Repeat the command after rebuilding
+   `browser` in the list for browser runs. Selecting any agent also builds
+   `do-nothing`, the image the runner uses to install a CLI and read its help.
+   Keep its line in `.env.simulation-images`. Research skips these probes
+   when the image is missing or the runner service is absent.
+   Repeat the command after rebuilding
    images and before starting the profile again. Each agent line must contain
    its name, repository and registry digest, separated by spaces.
 
@@ -146,21 +209,24 @@ Before the first start:
    - `AGENTRAIL_RUN_BASE_IMAGE`: the run base image, for example
      `registry.example.com/agentrail/run-base:current`.
    - `AGENTRAIL_PREPARED_IMAGE_REPOSITORY`: the repository, without a tag,
-     the runner pushes each prepared repository image to, with this host's
-     Docker credentials.
+     the runner pushes each prepared repository image to, using the registry
+     credentials mounted from `AGENTRAIL_DOCKER_CONFIG`
+     (`/var/lib/agentrail/docker-config` by default).
    - `AGENTRAIL_BROWSER_IMAGE` (optional): the browser image, for runs that
      use a browser.
    - `AGENTRAIL_DOCKER_SOCKET_GID`: the group that owns the Docker socket,
      from `stat -c %g /var/run/docker.sock`. Unset, it is `0`, which is right
      for Docker Desktop.
    - A key for the model provider you plan to run, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-3. Create the run directory, owned by the runner's user (uid 1001):
+3. Create the run directory and dedicated least-privileged Docker config directory, owned by the runner's user (uid 1001):
 
    ```sh
-   sudo install -d -o 1001 -g 1001 -m 0700 /var/lib/agentrail/runs
+   sudo install -d -o 1001 -g 1001 -m 0700 /var/lib/agentrail/runs /var/lib/agentrail/docker-config
+   # Log in with a least-privileged registry token into that dedicated config dir:
+   sudo -u '#1001' docker --config /var/lib/agentrail/docker-config login registry.example.com
    ```
 
-   To use another directory, set `AGENTRAIL_SIMULATION_RUN_ROOT`.
+   To use other directories, set `AGENTRAIL_SIMULATION_RUN_ROOT` and `AGENTRAIL_DOCKER_CONFIG`.
 
 Then start the profile:
 
@@ -211,16 +277,19 @@ bridge, which is one more reason to keep this profile on a dedicated host.
 
 ## Backup and restore
 
-Back up the database and the secrets together; one without the other cannot
-be restored.
+Back up the database and the secrets together into a protected directory
+outside your git checkout (never inside the repository root); one without the
+other cannot be restored.
 
 ```sh
-# Back up, while the stack runs.
-docker compose exec -T postgres pg_dump -U agentrail -Fc agentrail > agentrail.dump
-docker run --rm -v agentrail_secrets_data:/secrets:ro -v "$PWD":/backup alpine:3.22 \
-  tar -C /secrets -czf /backup/agentrail-secrets.tar.gz .
-docker run --rm -v agentrail_blobs_data:/blobs:ro -v "$PWD":/backup alpine:3.22 \
-  tar -C /blobs -czf /backup/agentrail-blobs.tar.gz .
+# Back up, while the stack runs, into a mode-0700 directory outside the checkout.
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/agentrail}"
+install -d -m 0700 "$BACKUP_DIR"
+(umask 077 && docker compose exec -T postgres pg_dump -U agentrail -Fc agentrail > "$BACKUP_DIR/agentrail.dump")
+docker run --rm -v agentrail_secrets_data:/secrets:ro -v "$BACKUP_DIR":/backup alpine:3.22 \
+  sh -c 'umask 077 && tar -C /secrets -czf /backup/agentrail-secrets.tar.gz .'
+docker run --rm -v agentrail_blobs_data:/blobs:ro -v "$BACKUP_DIR":/backup alpine:3.22 \
+  sh -c 'umask 077 && tar -C /blobs -czf /backup/agentrail-blobs.tar.gz .'
 ```
 
 The volume names carry the Compose project name, `agentrail` by default
@@ -230,13 +299,14 @@ To restore onto a new host, restore the secrets before the first start, so
 `init-secrets` keeps them instead of generating new ones:
 
 ```sh
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/agentrail}"
 docker compose create
-docker run --rm -v agentrail_secrets_data:/secrets -v "$PWD":/backup alpine:3.22 \
+docker run --rm -v agentrail_secrets_data:/secrets -v "$BACKUP_DIR":/backup:ro alpine:3.22 \
   tar -C /secrets -xzf /backup/agentrail-secrets.tar.gz
-docker run --rm -v agentrail_blobs_data:/blobs -v "$PWD":/backup alpine:3.22 \
+docker run --rm -v agentrail_blobs_data:/blobs -v "$BACKUP_DIR":/backup:ro alpine:3.22 \
   tar -C /blobs -xzf /backup/agentrail-blobs.tar.gz
 docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore -U agentrail -d agentrail --clean --if-exists < agentrail.dump
+docker compose exec -T postgres pg_restore -U agentrail -d agentrail --clean --if-exists < "$BACKUP_DIR/agentrail.dump"
 docker compose up -d --wait
 ```
 

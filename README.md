@@ -1,35 +1,102 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./.github/assets/logo-light.svg" />
-    <img alt="Agentrail" src="./.github/assets/logo-light.svg" width="260" />
-  </picture>
+  <a href="https://www.agentrail.co">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/logo-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./.github/assets/logo-light.svg" />
+      <img alt="Agentrail" src="./.github/assets/logo-light.svg" width="280" />
+    </picture>
+  </a>
 </p>
 
 <h3 align="center">Test whether AI agents can actually discover, read, and use your site, docs, API, and MCP server.</h3>
 
 <p align="center">
-  One command, no signup. Run it on localhost, a PR preview, or production — on your laptop or in CI.
+  The open-core Agent Experience platform. Start with one command, <code>agentrail check</code>: a 139-check Agent Readiness scan with no signup. Then gate every pull request with the GitHub Action, run agent simulations, and link agent journeys in self-hosted, Apache-2.0 Agentrail Core. Agentrail Cloud adds hosted simulations and journey analytics, and Actor Trust.
 </p>
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0" /></a>
   <a href="https://www.npmjs.com/package/agentrail-cli"><img src="https://img.shields.io/npm/v/agentrail-cli" alt="npm" /></a>
   <a href="https://github.com/agentrail-co/agentrail/actions/workflows/ci.yml"><img src="https://github.com/agentrail-co/agentrail/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.agentrail.co/leaderboard"><img src="https://img.shields.io/badge/leaderboard-live-0E1A3A" alt="Leaderboard" /></a>
+  <a href="https://discord.gg/662VDDmDc"><img src="https://img.shields.io/badge/Discord-Join%20community-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#open-source-vs-agentrail-cloud">Open Source vs. Cloud</a> ·
+  <a href="#add-it-to-every-pull-request">GitHub Action</a> ·
+  <a href="#self-host-agentrail-core">Self-Hosting</a> ·
+  <a href="https://www.agentrail.co/docs">Docs</a> ·
+  <a href="https://www.agentrail.co/research/following-the-agent">Research</a> ·
+  <a href="https://discord.gg/662VDDmDc">Discord</a> ·
+  <a href="https://www.agentrail.co">Website</a>
 </p>
 
 ---
 
-## Check your site
+## Quickstart
+
+### 1. Check any site with the CLI (no signup, no Docker)
+
+Requires Node.js 22.12.0 or newer.
 
 ```bash
-npx agentrail-cli check http://localhost:3000
+npx agentrail-cli check https://example.com
 ```
 
-Prints an overall score, the top fixes ranked by score gain, and a ready-to-paste prompt for your coding agent (`--fix-prompt`).
+Works on production, a PR preview, or your local dev server (`npx agentrail-cli check http://localhost:3000`). Prefer a global install? Run `npm i -g agentrail-cli`, then `agentrail check <url>`.
 
-Works on your local dev server, a PR preview, or production (`npx agentrail-cli check https://docs.example.com`). Prefer a global install? `npm i -g agentrail-cli`, then `agentrail check <url>`. Node.js 22.12.0 or newer.
+Prints an overall score, the top fixes ranked by score gain, and a ready-to-paste prompt for your coding agent (`--fix-prompt`). Want to test it right away? Start the bundled synthetic site in [`examples/demo-site`](./examples/demo-site/server.mjs) (`node examples/demo-site/server.mjs`) and run `npx agentrail-cli check http://127.0.0.1:4321`.
+
+Prefer running from a coding agent? There are two sets of skills:
+
+- **Public readiness checks and guided Cloud setup:** `npx agentrail-skills@latest` installs [Agentrail's Agent Skills](https://github.com/agentrail-co/agentrail-skills) (`agentrail-check-readiness` checks a public site through Agentrail Cloud, `agentrail-getting-started` walks through setup).
+- **Local `agentrail check` and self-hosted Core:** `agentrail agent setup` (add `--server <url>` for your own Core) installs the `agentrail` skill bundled with the CLI (from this repository) and the Agentrail MCP server into Claude Code, Codex, and Cursor. In Claude Code you can also run `/plugin marketplace add agentrail-co/agentrail`, then `/plugin install agentrail@agentrail`.
+
+### 2. Self-host Agentrail Core (Docker Compose)
+
+Requires Docker Engine 28+ (or Docker Desktop 4.39+) with Docker Compose 2.26+.
+
+```bash
+git clone https://github.com/agentrail-co/agentrail.git && cd agentrail
+cp .env.example .env
+docker compose up -d --wait
+```
+
+Open `http://localhost:3000`, create your first account, and verify it in the bundled Mailpit inbox at `http://127.0.0.1:8025`. Connect the CLI to your local stack with `agentrail login --server http://localhost:3000`. See the [self-hosting guide](./docs/self-hosting.md) for production setup, SMTP, BYOK keys, and optional local simulations.
+
+### 3. Run Agent Readiness in CI
+
+Add [`agentrail-co/agentrail/action@v1`](#add-it-to-every-pull-request) to any GitHub Actions workflow to score preview builds on every pull request.
+
+---
+
+## Open Source vs. Agentrail Cloud
+
+Agentrail's own code in this repository is licensed under [Apache-2.0](./LICENSE) and runs without an Agentrail Cloud account. Third-party software, fonts, artwork, and vendored specifications keep their own terms: see [NOTICE](./NOTICE), [LICENSES/](./LICENSES/), and the [distribution notes](./docs/third-party-notices.md). [Agentrail Cloud](https://www.agentrail.co) builds on the same open-source engine and Core platform to add hosted infrastructure, model-assisted analysis, external lookups, and enterprise controls.
+
+| Capability                       | Open Source (this repo, Apache-2.0)                                                                                                                                                                                        | Requires Agentrail Cloud                                                                                                                                                                                                                                                                 |
+| :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Agent Readiness CLI & engine** | All 139 checks (93 scored, 46 emerging) over HTTP and MCP via `agentrail check`, ranked fixes, `--fix-prompt` templates, JSON/Markdown/table output, `--fail-below`, `--emulate-agents`, and the GitHub Action (`action/`) | Model-decided site facts, external registry/search lookups (MCP registries, Wikipedia/Wikidata, etc.), rendered-page checks in headless Chrome (local `--browser` planned), scheduled scans, and comparable scores on the [public leaderboard](https://www.agentrail.co/agent-readiness) |
+| **Self-hosted Core platform**    | Full Docker Compose stack (`api`, `web`, PostgreSQL, Redis, Inngest, Mailpit) with local email/password sign-in, web dashboard, readiness scans, recommendations, and no monthly caps                                      | Managed multi-tenant hosting, WorkOS SSO, SOC 2, BYOC / private VPC deployments, custom SLAs, and dedicated onboarding                                                                                                                                                                   |
+| **Agent journey linking**        | Deterministic proof-based journey linker (`packages/journey-linker/`) joining steps via shared credentials, traces, markers, OAuth/CLI sessions, and verified agent identities (`packages/agent-identity/`)                | Probabilistic behavioral cross-surface linking for unauthenticated traffic (when agents do not share explicit credentials or tokens; see the [research paper](https://www.agentrail.co/research/following-the-agent)) and ClickHouse analytics storage                                   |
+| **Agent simulations**            | Optional local simulation runner (`--profile simulations`) and credential gateway on your own Docker host with your own provider keys (BYOK)                                                                               | Managed cloud sandboxes across agent harnesses and model families with browser session replays — no local Docker socket or image builds to maintain                                                                                                                                      |
+| **Runtime governance & trust**   | Core capture, identity verification, and self-hosted API/MCP endpoints                                                                                                                                                     | Hosted Actor Trust, managed Rust Agent Gateway, ES256 runtime policy enforcement, and dynamic scoped access                                                                                                                                                                              |
+| **CLI signed-in commands**       | `agentrail login --server <url>` connects the CLI and coding agents to your self-hosted Core server                                                                                                                        | `agentrail login` (without `--server`) connects to Agentrail Cloud (`app.agentrail.co` / `mcp.agentrail.co`) for hosted workspaces and Cloud tools                                                                                                                                       |
+
+> **Local vs. Cloud readiness scores.** Every `agentrail check` output explicitly states its profile (`local · HTTP only`) and which checks were counted vs. omitted. Checks that require Cloud site facts, external lookups, or a rendered browser are left out of the denominator rather than penalized, and a local score is never presented as comparable with [Cloud leaderboard](https://www.agentrail.co/agent-readiness) scores.
+
+### Why Agentrail
+
+- **Scans what agents will meet before it ships.** `agentrail check` reads `localhost`, private addresses on any port, and PR preview builds, so `--fail-below` can stop a regression in the pull request instead of in production.
+- **HTTP and MCP.** The same scan reads your pages, docs, OpenAPI description, and MCP server (tools, descriptions, OAuth metadata), not just `robots.txt` and `llms.txt`.
+- **Fixes your coding agent can apply.** `--fix-prompt` renders fix steps from the engine's maintained templates, with no model in the loop, so the same findings produce the same prompt.
+- **An honest denominator.** Every output states its profile and which checks were counted; checks a run could not judge are left out of the score, not failed.
+- **All of Core is self-hostable.** The API, web dashboard, readiness scans, journey linker, and simulation runner run on your own Docker host under Apache-2.0, with no Cloud account.
+
+---
+
+## Check your site in detail
 
 Real output of `agentrail check` 0.3.0 against the synthetic demo site in [`examples/demo-site`](./examples/demo-site/server.mjs) (`node examples/demo-site/server.mjs` to try it yourself). "35 of 93 counted" is expected: a local HTTP scan leaves out site facts Agentrail Cloud decides with a model, external registry lookups, and rendered-page checks, and never penalizes you for them.
 
@@ -37,7 +104,7 @@ Real output of `agentrail check` 0.3.0 against the synthetic demo site in [`exam
 $ agentrail check http://127.0.0.1:4321
 
   Agentrail Readiness 0.3.0   http://127.0.0.1:4321/
-  Profile   local · HTTP only · User-Agent Agentrail-Readiness/0.3.0 (+https://www.agentrail.co/docs/readiness)
+  Profile   local · HTTP only · User-Agent Agentrail-Readiness/0.3.0 (+https://www.agentrail.co/docs/guides/agent-readiness)
   Catalog   139 checks: 93 scored · 46 emerging (run and shown, never scored)
   Counted   35 of 93 scored checks; the rest are listed below and left out of the score
 
@@ -80,7 +147,7 @@ An abridged excerpt of the full `--format json` report from the same run: some t
   "profile": {
     "kind": "local",
     "browser": false,
-    "userAgent": "Agentrail-Readiness/0.3.0 (+https://www.agentrail.co/docs/readiness)",
+    "userAgent": "Agentrail-Readiness/0.3.0 (+https://www.agentrail.co/docs/guides/agent-readiness)",
     "emulateAgents": false,
     "siteFacts": "decided by code; model facts undecided",
     "lookups": "not asked (Agentrail Cloud only)",
@@ -165,8 +232,6 @@ An abridged excerpt of the full `--format json` report from the same run: some t
 
 </details>
 
-See real reports for public sites on the [live leaderboard](https://www.agentrail.co/leaderboard).
-
 ## Add it to every pull request
 
 Runs against a preview server in the same job, so it tests the PR's changes. Safe on fork PRs: with the default read-only token the result is the exit code, the Job Summary (site text is escaped before it is written there), and a JSON artifact.
@@ -217,25 +282,31 @@ Every check is a pure TypeScript function over recorded observations, with synth
 
 ## Self-host Agentrail Core
 
-This repository contains the Core API and web app, the Agent Readiness engine,
-the CLI, and the GitHub Action. Start the self-hosted stack from the repository
-root:
+Start the full self-hosted Core stack from the repository root:
 
 ```sh
 cp .env.example .env
 docker compose up -d --wait
 ```
 
-See the [self-hosting guide](./docs/self-hosting.md) for requirements, first
-sign-in, and operation.
+The default stack runs the Core API (`APP_ENV=self-hosted`), web app (`http://localhost:3000`), PostgreSQL, Redis, self-hosted Inngest, and Mailpit (`http://127.0.0.1:8025`) with automatically generated secrets stored in a named volume. No Cloud account or external credentials are required; model provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) and the local simulation runner (`--profile simulations`) are optional.
 
-Use `agentrail login --server http://localhost:3000` to sign in to a local Core stack.
+See the [self-hosting guide](./docs/self-hosting.md) for requirements, first sign-in, TLS reverse-proxy setup, SMTP, simulations, backup/restore, and upgrades.
 
-The same `agentrail` binary signs in to Cloud: `agentrail login`, then `agentrail readiness …` and the other Cloud tools. `check` never needs it. Signed-in commands send their requests to Agentrail's MCP server with an `x-agentrail-cli` header naming the command and run (`DO_NOT_TRACK=1` removes it), and check npm for a newer version once a day (`AGENTRAIL_NO_UPDATE_CHECK=1` or `--no-update-check` turns that off).
+### Connecting the CLI to self-hosted Core vs. Agentrail Cloud
+
+- **Self-hosted Core:** `agentrail login --server http://localhost:3000` (or export `AGENTRAIL_SERVER=<origin>`). Automatic npm update checks are skipped when an explicit server is selected.
+- **Agentrail Cloud (optional):** `agentrail login` without `--server` signs in to Agentrail Cloud (`app.agentrail.co` / `mcp.agentrail.co`), then unlocks Cloud commands (`agentrail tools`). Signed-in Cloud commands send an `x-agentrail-cli` header naming the command and run (`DO_NOT_TRACK=1` removes it), and check npm for a newer version once a day (`AGENTRAIL_NO_UPDATE_CHECK=1` or `--no-update-check` turns that off). `agentrail check` never signs in or contacts Agentrail.
+
+See [`cli/README.md`](./cli/README.md) for all CLI commands, coding-agent setup (`agentrail agent setup`), and credential storage details.
+
+## Research
+
+- [**Following the Agent: Journey Linkage and Behavioral Identification of AI Harnesses and Models**](https://www.agentrail.co/research/following-the-agent) — How a product can rebuild an AI agent's visit across docs, MCP, API, and sign-in as one journey, and identify its harness and model from how its calls were made.
 
 ## Contribute
 
-Think a check misread your OpenAPI, MCP server, or docs? Every check is a pure function with synthetic fixtures — no Docker, database, or API keys, and a fast local loop. You need Node 24 and pnpm 11 (`corepack enable` sets up the pinned pnpm).
+Think a check misread your OpenAPI, MCP server, or docs? Every check is a pure function with synthetic fixtures — no Docker, database, or API keys, and a fast local loop. You need Node 24 (`.node-version`) and pnpm 11 (`corepack enable` sets up the pinned pnpm).
 
 ```bash
 git clone https://github.com/agentrail-co/agentrail.git && cd agentrail
@@ -245,40 +316,41 @@ node cli/dist/cli.js check http://127.0.0.1:4321       # your local build
 pnpm scaffold:check <family> <check-id>                # stub a check and its 5 synthetic cases
 ```
 
-Core, engine, CLI, Action, and documentation changes are reviewed and merged
-here. See
-[CONTRIBUTING.md](./CONTRIBUTING.md) for the DCO sign-off and local checks.
+Core, engine, CLI, Action, and documentation changes are reviewed and merged here. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the DCO sign-off and local checks, or join the [Agentrail Discord community](https://discord.gg/662VDDmDc) to ask questions and discuss checks or RFCs.
 
 ### First issues to pick up
 
-- `--format junit` for GitLab, Jenkins, and Buildkite
-- GitLab CI and CircleCI recipes
-- `--baseline <result.json>` to fail only on regressions
-- Docusaurus, Mintlify, Nextra, and Starlight recipes
-- `agentrail explain <check-id>`
-- `NO_COLOR` in every command, and `--quiet`
-- Windows CI for the packed CLI end-to-end test
-- A spec-version page generated from `specifications/lock.json`
+- [`--format junit`](https://github.com/agentrail-co/agentrail/issues/8) for GitLab, Jenkins, and Buildkite
+- [GitLab CI and CircleCI recipes](https://github.com/agentrail-co/agentrail/issues/9)
+- [`--baseline <result.json>`](https://github.com/agentrail-co/agentrail/issues/10) to fail only on regressions
+- [Docusaurus, Mintlify, Nextra, and Starlight recipes](https://github.com/agentrail-co/agentrail/issues/11)
+- [`agentrail explain <check-id>`](https://github.com/agentrail-co/agentrail/issues/12)
+- [`NO_COLOR` in every command, and `--quiet`](https://github.com/agentrail-co/agentrail/issues/13)
+- [Windows CI for the packed CLI end-to-end test](https://github.com/agentrail-co/agentrail/issues/14)
+- [A spec-version page generated from `specifications/lock.json`](https://github.com/agentrail-co/agentrail/issues/15)
 
 Browse them under [`good first issue`](https://github.com/agentrail-co/agentrail/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
 
 ## Repository layout
 
 ```text
-apps/                         Core API, web app, and supporting services
-docker/                       self-hosted bootstrap assets
-cli/                          agentrail-cli (npm): check, plus the signed-in Cloud commands
+apps/                         Core API, web app, simulation runner, credential gateway
+docker/                       self-hosted bootstrap and migration scripts
+docs/                         self-hosting guide and third-party distribution notes
+cli/                          agentrail-cli (npm): local check plus signed-in commands
 action/                       GitHub Action (agentrail-co/agentrail/action@v1)
 packages/agent-readiness/     check engine, catalog, scoring, fix-step templates
 packages/readiness-probe/     HTTP and MCP collection, local URL policy, honest User-Agent
-packages/readiness-contracts/ shared schemas
-packages/config/              shared TypeScript presets
-examples/demo-site/           a synthetic site to try the CLI on
-scripts/                      verify:notice, check:catalog-docs, scaffold:check, packed-CLI end-to-end test
+packages/readiness-contracts/ shared readiness schemas
+packages/journey-linker/      deterministic proof-based journey linker
+packages/agent-identity/      agent identification and crawler classification
+packages/                     shared Core packages (db, contracts, ui, web-auth, blob-storage, ...)
+examples/demo-site/           synthetic site to try the CLI on
+scripts/                      verify:notice, check:catalog-docs, scaffold:check, packed-CLI E2E
 rfcs/                         check and scoring method proposals
-LICENSES/                     license texts of the specifications the engine vendors
+LICENSES/                     license texts of third-party and vendored specifications
 ```
 
 ## Security and license
 
-Report vulnerabilities privately via [SECURITY.md](./SECURITY.md). Agentrail Core is licensed under [Apache-2.0](./LICENSE). Third-party software, fonts and artwork retain their own terms. See the [distribution notes](./docs/third-party-notices.md). See [LICENSE](LICENSE) and [NOTICE](NOTICE) with [LICENSES/](./LICENSES/) for the vendored specifications' attributions. "Agentrail" is a trademark; see [TRADEMARKS.md](./TRADEMARKS.md).
+Report vulnerabilities privately via [SECURITY.md](./SECURITY.md). Agentrail Core is licensed under [Apache-2.0](./LICENSE). Third-party software, fonts, and artwork retain their own terms — see the [distribution notes](./docs/third-party-notices.md), [LICENSE](./LICENSE), and [NOTICE](./NOTICE) with [LICENSES/](./LICENSES/) for vendored specifications and attributions. "Agentrail" and the Agentrail logo are trademarks of AETERNUS INC; see [TRADEMARKS.md](./TRADEMARKS.md).
