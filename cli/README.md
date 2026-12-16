@@ -6,6 +6,9 @@ The Agentrail command line. Two halves that share one package:
   agents can discover, read, and use a site, its docs, API and MCP server. It
   runs on your machine and contacts only the site you scan: no request to
   Agentrail, no telemetry, no update check.
+- **`agentrail explain <check-id>`**: offline lookup of one readiness
+  check in the built-in catalog — name, layer, scored or emerging, points,
+  summary, and fix guidance (`--format json` for scripts). No sign-in.
 - **Signed-in commands**: every Agentrail tool (competitors, prompts,
   evaluations, simulation runs, the brand knowledge base) from a terminal or
   an AI coding agent, against Agentrail Cloud or your own self-hosted Core.

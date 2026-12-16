@@ -8,22 +8,28 @@ const argv = process.argv.slice(2);
 const terminal = (stream: { readonly isTTY?: boolean }): boolean =>
   stream.isTTY ?? false;
 
+const streams = {
+  stdout: {
+    write: (text: string) => process.stdout.write(text),
+    isTTY: terminal(process.stdout),
+  },
+  stderr: {
+    write: (text: string) => process.stderr.write(text),
+    isTTY: terminal(process.stderr),
+  },
+};
+
 if (argv[0] === 'check') {
   const { runCheck } = await import('./commands/check.js');
   process.exitCode = await runCheck(
-    {
-      env: process.env,
-      stdout: {
-        write: (text) => process.stdout.write(text),
-        isTTY: terminal(process.stdout),
-      },
-      stderr: {
-        write: (text) => process.stderr.write(text),
-        isTTY: terminal(process.stderr),
-      },
-    },
+    { env: process.env, ...streams },
     argv.slice(1),
   );
+} else if (argv[0] === 'explain') {
+  // Offline catalog lookup: like check, it loads none of the signed-in
+  // commands' session, telemetry or update-check code.
+  const { runExplain } = await import('./commands/explain.js');
+  process.exitCode = runExplain(streams, argv.slice(1));
 } else {
   const [{ run }, { processRuntime }] = await Promise.all([
     import('./program.js'),

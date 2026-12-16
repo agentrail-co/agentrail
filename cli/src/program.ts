@@ -46,6 +46,7 @@ const ISSUES_URL = 'https://github.com/agentrail-co/agentrail/issues';
 
 const BUILT_INS = [
   'check',
+  'explain',
   'login',
   'logout',
   'whoami',
@@ -238,6 +239,24 @@ function builtIns(program: Command, runtime: Runtime): void {
       throw new CliError(
         EXIT.usage,
         'Put check first, before any other flag: agentrail check <url> [options]. Run agentrail check --help for its options.',
+      );
+    });
+
+  // Listed here for help; like check it runs from cli.ts, loaded alone, so
+  // the offline catalog lookup never runs beside sign-in or update code.
+  program
+    .command('explain')
+    .summary('Explain one readiness check from the built-in catalog, offline.')
+    .description(
+      'Print a check’s name, layer, scored or emerging status, points, summary, and fix guidance from the catalog built into this CLI. No network, no sign-in. Run agentrail explain --help for its options.',
+    )
+    .argument('[check-id]', 'The check to explain, such as llms-txt-exists.')
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .action(() => {
+      throw new CliError(
+        EXIT.usage,
+        'Put explain first, before any other flag: agentrail explain <check-id> [options]. Run agentrail explain --help for its options.',
       );
     });
 
@@ -668,7 +687,9 @@ export async function run(
   // it is reached through this program too (`agentrail --json check`,
   // `agentrail help check`): no npm request rides on it.
   const aboutCheck =
-    first === 'check' || (first === 'help' && second === 'check');
+    first === 'check' ||
+    first === 'explain' ||
+    (first === 'help' && (second === 'check' || second === 'explain'));
   const customServer = server ?? runtime.env.AGENTRAIL_SERVER;
   const notice =
     aboutCheck || customServer !== undefined

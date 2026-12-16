@@ -324,7 +324,6 @@ Core, engine, CLI, Action, and documentation changes are reviewed and merged her
 - [GitLab CI and CircleCI recipes](https://github.com/agentrail-co/agentrail/issues/9)
 - [`--baseline <result.json>`](https://github.com/agentrail-co/agentrail/issues/10) to fail only on regressions
 - [Docusaurus, Mintlify, Nextra, and Starlight recipes](https://github.com/agentrail-co/agentrail/issues/11)
-- [`agentrail explain <check-id>`](https://github.com/agentrail-co/agentrail/issues/12)
 - [`NO_COLOR` in every command, and `--quiet`](https://github.com/agentrail-co/agentrail/issues/13)
 - [Windows CI for the packed CLI end-to-end test](https://github.com/agentrail-co/agentrail/issues/14)
 - [A spec-version page generated from `specifications/lock.json`](https://github.com/agentrail-co/agentrail/issues/15)

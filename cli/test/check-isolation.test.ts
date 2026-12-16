@@ -27,7 +27,7 @@ function reachable(entry: string): Set<string> {
   return seen;
 }
 
-describe('what agentrail check loads', () => {
+describe('what agentrail check and explain load', () => {
   // Fails if someone imports, even transitively, the CLI's telemetry,
   // update check, session or sign-in code from the check: it would then run
   // beside a scan that promises to contact only the site it scans.
@@ -36,6 +36,29 @@ describe('what agentrail check loads', () => {
       (file) => file.slice(src.length + 1),
     );
     expect(files).toContain('commands/check.ts');
+    for (const forbidden of [
+      'instrumentation.ts',
+      'updates.ts',
+      'runtime.ts',
+      'program.ts',
+      'session.ts',
+      'environments.ts',
+      'discovery.ts',
+      'mcp.ts',
+      'login.ts',
+      'credentials.ts',
+      'catalog.ts',
+    ])
+      expect(files).not.toContain(forbidden);
+  });
+
+  // Fails if the offline explain command starts loading sign-in, telemetry
+  // or update-check code: it promises no network and no sign-in.
+  it('explain reaches none of the signed-in commands’ code', () => {
+    const files = [...reachable(join(src, 'commands', 'explain.ts'))].map(
+      (file) => file.slice(src.length + 1),
+    );
+    expect(files).toContain('commands/explain.ts');
     for (const forbidden of [
       'instrumentation.ts',
       'updates.ts',
@@ -64,6 +87,7 @@ describe('what agentrail check loads', () => {
     expect(source).not.toMatch(/^import\s/mu);
     expect(importedFiles.map((file) => file.fileName).sort()).toEqual([
       './commands/check.js',
+      './commands/explain.js',
       './program.js',
       './runtime.js',
     ]);
