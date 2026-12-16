@@ -31,10 +31,10 @@
     "@agentrail/contracts": "workspace:*",
     "cookie": "1.1.1",
     "iron-session": "8.0.4",
-    "jose": "6.2.8",
-    "lru-cache": "11.5.2",
-    "next": "16.4.6",
-    "react": "19.2.8",
+    "jose": "6.3.1",
+    "lru-cache": "11.6.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
     "server-only": "0.0.1",
     "zod": "4.6.7"
   },
@@ -42,7 +42,7 @@
     "@agentrail/config": "workspace:*",
     "@types/node": "24.13.3",
     "typescript": "6.0.3",
-    "@types/react": "19.2.18"
+    "@types/react": "19.3.3"
   },
   "exports": {
     "./local-session": "./src/local-session.ts",

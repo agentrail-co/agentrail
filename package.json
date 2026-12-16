@@ -28,12 +28,12 @@
     "@nx/eslint-plugin": "23.1.1",
     "@types/node": "24.19.2",
     "@types/ws": "8.18.2",
-    "eslint": "10.15.0",
-    "eslint-config-prettier": "10.1.8",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
     "nx": "23.1.1",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
+    "typescript-eslint": "8.75.0",
     "vitest": "4.1.10"
   }
 }
