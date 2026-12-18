@@ -65,7 +65,7 @@
     "commander": "15.1.0",
     "compromise": "14.20.0",
     "content-disposition": "2.0.1",
-    "graphql": "16.13.1",
+    "graphql": "17.1.0",
     "ipaddr.js": "2.5.0",
     "mdast-util-from-markdown": "2.0.3",
     "parse5": "8.0.1",
