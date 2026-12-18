@@ -44,16 +44,16 @@
     }
   },
   "dependencies": {
-    "kysely": "0.29.4",
-    "pg": "8.23.0"
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@agentrail/config": "workspace:*",
     "@agentrail/db-testing": "workspace:*",
-    "@testcontainers/postgresql": "12.1.0",
+    "@testcontainers/postgresql": "12.2.3",
     "@types/node": "24.13.3",
-    "@types/pg": "8.21.0",
+    "@types/pg": "8.23.1",
     "kysely-codegen": "0.20.0",
-    "tsx": "4.23.11"
+    "tsx": "4.23.16"
   }
 }
