@@ -21,6 +21,8 @@
   <a href="https://x.com/agentrailco"><img src="https://img.shields.io/badge/X-%40agentrailco-000000?logo=x&logoColor=white" alt="X @agentrailco" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-agentrail-co-agentrail-af79c270/badge.svg)](https://www.tensorblock.co/mcp/servers/github-agentrail-co-agentrail-af79c270)
+
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="#architecture">Architecture</a> ·
