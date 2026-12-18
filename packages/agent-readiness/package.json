@@ -34,7 +34,7 @@
     "ajv-draft-04": "1.0.0",
     "ajv-formats": "3.0.1",
     "compromise": "14.20.0",
-    "content-disposition": "2.0.1",
+    "content-disposition": "3.1.0",
     "graphql": "16.13.1",
     "mdast-util-from-markdown": "2.0.3",
     "parse5": "8.0.1",
