@@ -6,6 +6,7 @@ import { auditWriter, type AuditWriter } from '../../audit/audit-writer.js';
 import {
   AuthSyncLeaseLostError,
   authSyncOperationLifecycle,
+  leaseNeedsRenewal,
   type AuthSyncOperation,
   type AuthSyncOperationLifecycle,
 } from './operation-lifecycle.js';
@@ -117,6 +118,9 @@ export function createAuthSyncOperationRecoveryService(input: {
     ownerToken: string,
   ): Promise<AuthSyncOperation> {
     const renewedAt = now();
+    if (!leaseNeedsRenewal(operation, ownerToken, renewedAt, LEASE_MS)) {
+      return operation;
+    }
     return operations.renewLease(input.database, {
       operationId: operation.id,
       leaseToken: ownerToken,

@@ -64,6 +64,19 @@ export async function readConnectReturn() {
   return connectRequestOf((await cookies()).get(connectCookieName)?.value);
 }
 
+/**
+ * Reads and clears the pending sign-in cookie inside a server action or route
+ * so the caller can redirect straight to `/connect?request=…` without routing
+ * a Next.js Server Action redirect through the GET-only `/connect/resume`
+ * route handler.
+ */
+export async function consumeConnectReturn() {
+  const jar = await cookies();
+  const sealed = jar.get(connectCookieName)?.value;
+  if (sealed !== undefined) jar.delete(connectCookieName);
+  return connectRequestOf(sealed);
+}
+
 /** Sets the cookie on the response a server action or route is making. */
 export async function rememberConnectReturn(request: string) {
   (await cookies()).set(connectCookieName, await sealConnectReturn(request), {

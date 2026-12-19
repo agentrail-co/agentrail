@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as resume } from '../../app/connect/resume/route';
 import { signInDestination } from '../../lib/auth/sign-in.server';
 import { routes } from '../../lib/routes';
-import { connectCookieName, sealConnectReturn } from './return.server';
+import {
+  connectCookieName,
+  consumeConnectReturn,
+  sealConnectReturn,
+} from './return.server';
 
 const jar = vi.hoisted(() => new Map<string, string>());
 
@@ -16,6 +20,9 @@ vi.mock('next/headers', () => ({
       get: (name: string) => {
         const value = jar.get(name);
         return value === undefined ? undefined : { name, value };
+      },
+      delete: (name: string) => {
+        jar.delete(name);
       },
     }),
 }));
@@ -67,5 +74,16 @@ describe('signing in from an app’s approval', () => {
     expect(response.headers.get('location')).toBe(
       `https://app.example.com${routes.home}`,
     );
+  });
+
+  // Fails if consumeConnectReturn leaves the cookie behind, causing a later
+  // sign-in to keep bouncing back to a finished approval.
+  it('reads and clears a sealed connect cookie in one step', async () => {
+    const sealed = await sealConnectReturn(pending);
+    jar.set(connectCookieName, sealed);
+
+    expect(await consumeConnectReturn()).toBe(pending);
+    expect(jar.has(connectCookieName)).toBe(false);
+    expect(await consumeConnectReturn()).toBeNull();
   });
 });

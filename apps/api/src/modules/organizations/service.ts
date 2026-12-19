@@ -17,6 +17,7 @@ import { classifyExternalAuthMutationError } from '../auth-sync-operations/provi
 import { scheduleExternalAuthRecovery } from '../auth-sync-operations/retry-policy.js';
 import {
   authSyncOperationLifecycle,
+  leaseNeedsRenewal,
   type AuthSyncOperation,
   type AuthSyncOperationLifecycle,
 } from '../auth-sync-operations/operation-lifecycle.js';
@@ -228,6 +229,11 @@ export function createOrganizationService({
     leaseToken: string,
   ) => {
     const renewedAt = now();
+    if (
+      !leaseNeedsRenewal(operation, leaseToken, renewedAt, LEASE_DURATION_MS)
+    ) {
+      return Promise.resolve(operation);
+    }
     return operations.renewLease(database, {
       operationId: operation.id,
       leaseToken,

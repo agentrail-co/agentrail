@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import { accessContextService } from '../../access/access-context-service.js';
-import { authSyncOperationLifecycle } from '../auth-sync-operations/operation-lifecycle.js';
+import {
+  authSyncOperationLifecycle,
+  leaseNeedsRenewal,
+} from '../auth-sync-operations/operation-lifecycle.js';
 import { scheduleExternalAuthRecovery } from '../auth-sync-operations/retry-policy.js';
 import { auditWriter } from '../../audit/audit-writer.js';
 import { listOrganizationMemberships } from './membership-read-service.js';
@@ -75,6 +78,9 @@ export function createMembershipService({
     },
     renew: (operation, leaseToken) => {
       const at = now();
+      if (!leaseNeedsRenewal(operation, leaseToken, at, LEASE_DURATION_MS)) {
+        return Promise.resolve(operation);
+      }
       return operations.renewLease(database, {
         operationId: operation.id,
         leaseToken,

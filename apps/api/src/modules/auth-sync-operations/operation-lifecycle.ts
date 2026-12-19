@@ -422,6 +422,26 @@ async function releaseProjectionLease(
   return row ? toOperation(row) : null;
 }
 
+/**
+ * Returns true when an operation's lease is owned by a different token, has no
+ * expiry, or has at most half of `leaseDurationMs` remaining. Callers check
+ * this before issuing a provider call so sequential calls inside a fresh lease
+ * skip redundant DB updates while slow or expired calls still renew (or fail
+ * with `AuthSyncLeaseLostError`).
+ */
+export function leaseNeedsRenewal(
+  operation: Pick<AuthSyncOperation, 'leaseToken' | 'leaseExpiresAt'>,
+  leaseToken: string,
+  now: Date,
+  leaseDurationMs: number,
+): boolean {
+  return (
+    operation.leaseToken !== leaseToken ||
+    operation.leaseExpiresAt === null ||
+    operation.leaseExpiresAt.getTime() - now.getTime() <= leaseDurationMs / 2
+  );
+}
+
 async function renewLease(
   executor: DatabaseExecutor,
   input: {
