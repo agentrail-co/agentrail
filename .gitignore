@@ -19,6 +19,8 @@ coverage/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 
 # OS & editor files
 .DS_Store
