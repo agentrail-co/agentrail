@@ -140,8 +140,8 @@ importers:
         specifier: 2.3.1
         version: 2.3.1
       '@opencode-ai/models':
-        specifier: 0.0.155
-        version: 0.0.155
+        specifier: 0.0.167
+        version: 0.0.167
       '@opentelemetry/api':
         specifier: 1.9.1
         version: 1.9.1
@@ -2453,8 +2453,8 @@ packages:
   '@nx/workspace@23.1.1':
     resolution: {integrity: sha512-woBDOW9bNcp+I2UEKhV62zc+1/gPCKPkTHZgwCdgoXSlXC3N9soGpnLG5QFy8NLodFC1f+5TSQJqN1tBW5rfIA==}
 
-  '@opencode-ai/models@0.0.155':
-    resolution: {integrity: sha512-vL1Mdf0uNTHWLjf/0Gu30wB1ybBhtdHiV3VmiY6apLngZtePeXNcyXE5hUCzvxSFSSYjd5ol6KtNhwZDkFId8Q==}
+  '@opencode-ai/models@0.0.167':
+    resolution: {integrity: sha512-/busd7XDz8Gdp8qFYnL/5I8CyoMqqZBkwapAoHvBySCrmjYLb3SqcRORoKpMKb8+vK71zoQ0StL+Ln4PiNtqJw==}
     engines: {node: '>=18'}
     peerDependencies:
       effect: 4.0.0-beta.83
@@ -10009,7 +10009,7 @@ snapshots:
       - '@swc-node/register'
       - '@swc/core'
 
-  '@opencode-ai/models@0.0.155': {}
+  '@opencode-ai/models@0.0.167': {}
 
   '@opentelemetry/api-config@0.302.0': {}
 
