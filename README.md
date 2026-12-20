@@ -237,6 +237,8 @@ jobs:
           fail-below: 70
 ```
 
+Using GitLab CI or CircleCI? See the [CI readiness recipes](docs/ci-readiness.md).
+
 ### 4. Self-host Agentrail Core (Docker Compose)
 
 Requires Docker Engine 28+ (or Docker Desktop 4.39+) with Docker Compose 2.26+. No Cloud account or external credentials required.
