@@ -211,6 +211,8 @@ if (effectiveTrustAction(verdict) === 'allow') return res.json(account);
 
 </details>
 
+Building a documentation site? See the [documentation framework readiness recipes](docs/framework-readiness.md).
+
 ### 3. Gate every pull request (GitHub Action)
 
 Runs against a local preview build or deploy preview with read-only permissions (safe on fork PRs). Writes a Job Summary and JSON artifact, and optionally updates one PR comment in place when `pull-requests: write` is granted. See [`action/README.md`](./action/README.md) for Vercel, Netlify, and baseline recipes.
