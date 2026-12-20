@@ -77,9 +77,20 @@ function table(rows: readonly Row[]): string {
   return `${[line(columns), ...cells.map(line)].join('\n')}\n`;
 }
 
-/** A person's view of a tool's data: its list as a table, else its fields. */
+function isRow(value: unknown): value is Row {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Only lists of records have table columns. Other JSON lists retain every
+ * value, including nulls and nested arrays, instead of losing data or throwing.
+ */
+function renderList(items: readonly unknown[]): string {
+  return items.every(isRow) ? table(items) : `${JSON.stringify(items, null, 2)}\n`;
+}
+
+/** A person's view of a tool's data: record tables, fields, or JSON. */
 export function render(data: unknown): string {
-  if (Array.isArray(data)) return table(data as Row[]);
+  if (Array.isArray(data)) return renderList(data);
   if (typeof data !== 'object' || data === null) return `${cell(data)}\n`;
   const record = data as Row;
   if (Array.isArray(record.items)) {
@@ -87,7 +98,7 @@ export function render(data: unknown): string {
       typeof record.nextCursor === 'string'
         ? `More: --cursor ${record.nextCursor}\n`
         : '';
-    return `${table(record.items as Row[])}${more}`;
+    return `${renderList(record.items)}${more}`;
   }
   const width = Math.max(...Object.keys(record).map((key) => key.length));
   return `${Object.entries(record)
