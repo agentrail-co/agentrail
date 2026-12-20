@@ -89,6 +89,7 @@ Options:
   --json-file <path>    Also write the JSON report to this file (for CI
                         artifacts), whatever --format prints.
   --timeout <seconds>   Stop reading after this long. Default ${String(DEFAULT_TIMEOUT_SECONDS)}.
+                        Fractions round up to whole milliseconds.
   --no-color            No ANSI colors (also NO_COLOR=1, or when not a terminal).
   --browser             Not available yet: see the message it prints.
   -h, --help            Show this help.
@@ -158,7 +159,13 @@ function numberIn(
 ): number {
   if (value === undefined) return fallback;
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < min || parsed > max)
+  // Number('') and Number('   ') are zero, not an explicit threshold.
+  if (
+    value.trim() === '' ||
+    !Number.isFinite(parsed) ||
+    parsed < min ||
+    parsed > max
+  )
     throw usage(
       `--${name} takes a number from ${String(min)} to ${String(max)}, not "${value}".`,
     );
@@ -369,7 +376,9 @@ async function check(io: CheckIo, argv: readonly string[]): Promise<ExitCode> {
     );
   const { bundle, coverage } = await collectSite({
     surfaces,
-    deadlineAt: Date.now() + options.timeoutSeconds * 1000,
+    // AbortSignal.timeout takes integer milliseconds. Round up so a
+    // fractional-second timeout is never shortened by the conversion.
+    deadlineAt: Date.now() + Math.ceil(options.timeoutSeconds * 1000),
     urlPolicy: policy,
     userAgents,
   });
