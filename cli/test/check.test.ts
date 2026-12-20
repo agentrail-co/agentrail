@@ -2,10 +2,12 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SaxesParser } from 'saxes';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { compareBaseline, parseBaseline } from '../src/check/baseline.js';
 import { plainPrompt, rerunCommand } from '../src/check/fix-prompt.js';
+import { renderJUnit } from '../src/check/junit.js';
 import {
   UNCOUNTED_REASONS,
   markdownSafe,
@@ -37,6 +39,19 @@ function io(env: Record<string, string> = {}) {
     },
   };
   return { io: value, stdout: () => out, stderr: () => err };
+}
+
+// Parse rather than just matching markup: invalid XML must fail the test.
+function parseJUnit(output: string) {
+  const tags: { name: string; attributes: Record<string, string> }[] = [];
+  const content: string[] = [];
+  const parser = new SaxesParser({ xmlns: false });
+  parser.on('opentag', ({ name, attributes }) => {
+    tags.push({ name, attributes });
+  });
+  parser.on('text', (value) => content.push(value));
+  parser.write(output).close();
+  return { tags, content };
 }
 
 const HONEST = `Agentrail-Readiness/${VERSION} (+https://www.agentrail.co/docs/guides/agent-readiness)`;
@@ -108,6 +123,64 @@ describe('agentrail check', () => {
     ).toBe(EXIT.ok);
     expect(markdown.stdout()).toContain('| User-Agent |');
     expect(markdown.stdout()).toMatch(/\| Not counted \| .*Cloud-only lookup/u);
+  });
+
+  it('writes JUnit and JSON together without changing the exit policy', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'agentrail-junit-'));
+    const file = join(dir, 'result.json');
+    const run = io();
+    expect(
+      await runCheck(run.io, [
+        site.origin,
+        '--format',
+        'junit',
+        '--json-file',
+        file,
+        '--fail-below',
+        '0',
+      ]),
+    ).toBe(EXIT.ok);
+    const report = JSON.parse(await readFile(file, 'utf8')) as Report;
+    const { tags } = parseJUnit(run.stdout());
+    const failures = report.checks.filter(
+      (check) => check.counted && check.status !== 'passed',
+    );
+    expect(tags[0]).toMatchObject({
+      name: 'testsuites',
+      attributes: {
+        tests: String(report.coverage.catalog),
+        failures: String(failures.length),
+        skipped: String(report.coverage.catalog - report.coverage.counted),
+        errors: '0',
+      },
+    });
+    expect(tags.filter((tag) => tag.name === 'testsuite')).toHaveLength(
+      report.layers.length,
+    );
+    expect(tags.filter((tag) => tag.name === 'testcase')).toHaveLength(
+      report.coverage.catalog,
+    );
+    expect(tags.filter((tag) => tag.name === 'failure')).toHaveLength(
+      failures.length,
+    );
+    expect(tags.filter((tag) => tag.name === 'skipped')).toHaveLength(
+      report.coverage.catalog - report.coverage.counted,
+    );
+    expect(tags).toContainEqual({
+      name: 'property',
+      attributes: { name: 'profile.kind', value: 'local' },
+    });
+    const below = io();
+    expect(
+      await runCheck(below.io, [
+        site.origin,
+        '--format',
+        'junit',
+        '--fail-below',
+        '100',
+      ]),
+    ).toBe(EXIT.refused);
+    expect(parseJUnit(below.stdout()).tags[0]?.name).toBe('testsuites');
   });
 
   // Fails if someone changes what --fail-below compares, or the code it
@@ -714,6 +787,117 @@ const hostileReport: Report = {
     },
   ],
 };
+
+describe('JUnit for CI test reports', () => {
+  it('groups checks by layer and distinguishes all counted and omitted results', () => {
+    const failed = hostileReport.checks[0];
+    if (failed === undefined) throw new Error('Missing fixture check');
+    const layer = (id: CheckRow['layer']) => ({
+      id,
+      weight: 20,
+      score: null,
+      passed: 0,
+      counted: 0,
+      notCounted: {},
+    });
+    const report: Report = {
+      ...hostileReport,
+      layers: [layer('access'), layer('discovery')],
+      checks: [
+        failed,
+        { ...failed, id: 'pass', status: 'passed' },
+        { ...failed, id: 'warning', status: 'warning' },
+        { ...failed, id: 'read-failed', status: 'couldnt_check' },
+        {
+          ...failed,
+          id: 'cloud',
+          layer: 'discovery',
+          status: 'couldnt_check',
+          counted: false,
+          notCounted: 'cloudOnlyLookup',
+          reasonCode: 'lookup.not_asked',
+        },
+        {
+          ...failed,
+          id: 'emerging',
+          layer: 'discovery',
+          scored: false,
+          counted: false,
+          status: 'passed',
+        },
+      ],
+    };
+    const { tags } = parseJUnit(renderJUnit(report));
+    expect(tags[0]?.attributes).toMatchObject({
+      tests: '6',
+      failures: '3',
+      skipped: '2',
+      errors: '0',
+    });
+    expect(
+      tags.filter((tag) => tag.name === 'testsuite').map((tag) => tag.attributes),
+    ).toEqual([
+      {
+        name: 'agentrail.access',
+        tests: '4',
+        failures: '3',
+        skipped: '0',
+        errors: '0',
+      },
+      {
+        name: 'agentrail.discovery',
+        tests: '2',
+        failures: '0',
+        skipped: '2',
+        errors: '0',
+      },
+    ]);
+    expect(
+      tags.filter((tag) => tag.name === 'failure').map((tag) => tag.attributes.type),
+    ).toEqual(['failed', 'warning', 'couldnt_check']);
+    expect(
+      tags.filter((tag) => tag.name === 'skipped').map((tag) => tag.attributes.message),
+    ).toEqual(['cloudOnlyLookup', 'emerging (not scored)']);
+  });
+
+  it('escapes XML markup and replaces characters forbidden in XML 1.0', () => {
+    const hostile = 'a<&>"\'\t\n\r\u0000\u001b\ud800\ufffe😀]]>';
+    const clean = 'a<&>"\'\t\n\r\ufffd\ufffd\ufffd\ufffd😀]]>';
+    const report: Report = {
+      ...hostileReport,
+      url: hostile,
+      layers: [
+        {
+          id: 'access',
+          weight: 30,
+          score: 0,
+          passed: 0,
+          counted: 1,
+          notCounted: {},
+        },
+      ],
+      checks: hostileReport.checks.map((check) => ({
+        ...check,
+        reasonCode: hostile,
+        detail: hostile,
+      })),
+    };
+    const output = renderJUnit(report, { fixPrompt: hostile });
+    const { tags, content } = parseJUnit(output);
+    expect(tags).toContainEqual({
+      name: 'property',
+      attributes: { name: 'url', value: clean },
+    });
+    expect(tags).toContainEqual({
+      name: 'failure',
+      attributes: { type: 'failed', message: clean },
+    });
+    expect(content).toContain(clean);
+    expect(output).not.toContain('<&>');
+    expect(output).not.toContain(']]>');
+    expect(output).toContain('&lt;&amp;&gt;&quot;&apos;');
+  });
+});
 
 describe('Markdown for a Job Summary', () => {
   // Fails if site text can inject HTML, an image, a link, a mention or a
