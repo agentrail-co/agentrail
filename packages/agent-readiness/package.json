@@ -35,7 +35,7 @@
     "ajv-formats": "3.0.1",
     "compromise": "14.20.0",
     "content-disposition": "2.0.1",
-    "graphql": "16.13.1",
+    "graphql": "17.1.0",
     "mdast-util-from-markdown": "2.0.3",
     "parse5": "8.0.1",
     "saxes": "6.0.0",
