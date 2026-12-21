@@ -33,7 +33,7 @@ export async function installWebMcpObserver(
           const current = await get();
           const active = new Set();
           for (const tool of current) {
-            if (tool.window !== window) {incomplete=true;continue;}
+            if ((tool.source ?? tool.window) !== window) {incomplete=true;continue;}
             if (typeof tool.name !== 'string' || typeof tool.description !== 'string' || typeof tool.inputSchema !== 'string' || typeof tool.origin !== 'string') {incomplete=true;continue;}
             const key = tool.origin + '/' + tool.name;
             active.add(key);
