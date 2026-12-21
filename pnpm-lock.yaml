@@ -177,7 +177,7 @@ importers:
         version: 1.1.0(supports-color@7.2.0)
       inngest:
         specifier: 4.18.0
-        version: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
+        version: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
       ipaddr.js:
         specifier: 2.3.0
         version: 2.3.0
@@ -268,7 +268,7 @@ importers:
         version: link:../../packages/db-testing
       '@inngest/test':
         specifier: 1.0.0
-        version: 1.0.0(inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7))
+        version: 1.0.0(inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7))
       '@opentelemetry/exporter-logs-otlp-proto':
         specifier: 0.221.0
         version: 0.221.0(@opentelemetry/api@1.9.1)
@@ -408,7 +408,7 @@ importers:
         version: 9.0.0
       inngest:
         specifier: 4.18.0
-        version: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
+        version: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
       iron-session:
         specifier: 8.0.4
         version: 8.0.4
@@ -417,7 +417,7 @@ importers:
         version: 0.544.0(react@19.2.8)
       next:
         specifier: 16.4.6
-        version: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       next-themes:
         specifier: 0.4.6
         version: 0.4.6(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -495,8 +495,8 @@ importers:
         specifier: 14.20.0
         version: 14.20.0
       content-disposition:
-        specifier: 2.0.1
-        version: 2.0.1
+        specifier: 3.1.0
+        version: 3.1.0
       graphql:
         specifier: 16.13.1
         version: 16.13.1
@@ -574,8 +574,8 @@ importers:
         specifier: 14.20.0
         version: 14.20.0
       content-disposition:
-        specifier: 2.0.1
-        version: 2.0.1
+        specifier: 3.1.0
+        version: 3.1.0
       graphql:
         specifier: 16.13.1
         version: 16.13.1
@@ -893,7 +893,7 @@ importers:
         version: 11.5.2
       next:
         specifier: 16.4.6
-        version: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 19.2.8
         version: 19.2.8
@@ -5010,10 +5010,6 @@ packages:
     resolution: {integrity: sha512-oIXISMynqSqm241k6kcQ5UwttDILMK4BiurCfGEREw6+X9jkkpEe5T9FZaApyLGGOnFuyMWZpdolTXMtvEJ08Q==}
     engines: {node: '>=18'}
 
-  content-disposition@2.0.1:
-    resolution: {integrity: sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==}
-    engines: {node: '>=18'}
-
   content-disposition@3.1.0:
     resolution: {integrity: sha512-6lwVDK9bsenmMu7hxcLuUiu+FzFBDAdfQR1LKbE+SCo7/Qfpm2NG8X9f8AJgumfoVID/4r1stSxcmCeiT7pfkQ==}
     engines: {node: '>=22'}
@@ -6165,10 +6161,6 @@ packages:
     resolution: {integrity: sha512-5KoIu2Ngpyek75jXodFvnafB6DJgr3u8uuK0LEZJjrU19DrMD3EVERaR8sjz8CCGgpZvxPl9SuE1GMVPFHx1mw==}
     engines: {node: '>= 0.4'}
 
-  is-network-error@1.3.2:
-    resolution: {integrity: sha512-PhBY86zaxNZUuWP6h13Vu5oFe0XY6/UlKzQnYFELzGVHygP3MxmvTfYSG7GN3aIab/iWudSMgjSnG9Dq+nHrgA==}
-    engines: {node: '>=16'}
-
   is-number-object@1.1.1:
     resolution: {integrity: sha512-lZhclumE1G6VYD8VHe35wFaIif+CTy5SJIi5+3y4psDgWu4wPDoBhF8NxUOinEc7pHgiTsT6MaBb92rKhhD+Xw==}
     engines: {node: '>= 0.4'}
@@ -7068,10 +7060,6 @@ packages:
   p-locate@5.0.0:
     resolution: {integrity: sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw==}
     engines: {node: '>=10'}
-
-  p-retry@9.0.0:
-    resolution: {integrity: sha512-HuEats8gYn/UUYa5uyveyQGv75mQmwdFtuMgnZlS12dj/7bdnJSO6keaTjgcZUhvkANTj5EO3lACUmV3xmgj0Q==}
-    engines: {node: '>=22'}
 
   package-json-from-dist@1.0.1:
     resolution: {integrity: sha512-UEZIS3/by4OC8vL3P2dTXRETpebLI2NiI5vIrjaD/5UtrkFX/tNbwjTSRAGC/+7CAo2pIcBaRgWmcBBHcsaCIw==}
@@ -9660,9 +9648,9 @@ snapshots:
 
   '@inngest/ai@0.1.8': {}
 
-  '@inngest/test@1.0.0(inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7))':
+  '@inngest/test@1.0.0(inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7))':
     dependencies:
-      inngest: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
+      inngest: 4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7)
       tinyspy: 3.0.2
       ulid: 2.4.0
 
@@ -12859,8 +12847,6 @@ snapshots:
 
   content-disposition@1.0.1: {}
 
-  content-disposition@2.0.1: {}
-
   content-disposition@3.1.0: {}
 
   content-type@1.0.5: {}
@@ -14075,7 +14061,7 @@ snapshots:
 
   inline-style-parser@0.2.9: {}
 
-  inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7):
+  inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7):
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@inngest/ai': 0.1.8
@@ -14103,7 +14089,7 @@ snapshots:
     optionalDependencies:
       fastify: 5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297)
       koa: 3.3.0
-      next: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      next: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -14111,7 +14097,7 @@ snapshots:
       - encoding
       - supports-color
 
-  inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7):
+  inngest@4.18.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.9.1))(fastify@5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297))(koa@3.3.0)(next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(typescript@6.0.3)(zod@4.6.7):
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@inngest/ai': 0.1.8
@@ -14139,7 +14125,7 @@ snapshots:
     optionalDependencies:
       fastify: 5.12.5(patch_hash=f4a6e4c640138ff6a8832f678e3372b229da64d592c67260d2f80298c3b7d297)
       koa: 3.3.0
-      next: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      next: 16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -14261,8 +14247,6 @@ snapshots:
   is-map@2.0.3: {}
 
   is-negative-zero@2.0.3: {}
-
-  is-network-error@1.3.2: {}
 
   is-number-object@1.1.1:
     dependencies:
@@ -15117,7 +15101,7 @@ snapshots:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
-  next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
+  next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     dependencies:
       '@next/env': 16.4.6
       '@swc/helpers': 0.5.23
@@ -15126,7 +15110,7 @@ snapshots:
       postcss: 8.5.23
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(react@19.2.8)
+      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(babel-plugin-macros@3.1.0)(react@19.2.8)
     optionalDependencies:
       '@next/swc-darwin-arm64': 16.4.6
       '@next/swc-darwin-x64': 16.4.6
@@ -15143,7 +15127,7 @@ snapshots:
       - '@types/node'
       - babel-plugin-macros
 
-  next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
+  next@16.4.6(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     dependencies:
       '@next/env': 16.4.6
       '@swc/helpers': 0.5.23
@@ -15152,7 +15136,7 @@ snapshots:
       postcss: 8.5.23
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(react@19.2.8)
+      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(babel-plugin-macros@3.1.0)(react@19.2.8)
     optionalDependencies:
       '@next/swc-darwin-arm64': 16.4.6
       '@next/swc-darwin-x64': 16.4.6
@@ -15466,10 +15450,6 @@ snapshots:
   p-locate@5.0.0:
     dependencies:
       p-limit: 3.1.0
-
-  p-retry@9.0.0:
-    dependencies:
-      is-network-error: 1.3.2
 
   package-json-from-dist@1.0.1: {}
 
@@ -16400,12 +16380,13 @@ snapshots:
     dependencies:
       inline-style-parser: 0.2.9
 
-  styled-jsx@5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(react@19.2.8):
+  styled-jsx@5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(babel-plugin-macros@3.1.0)(react@19.2.8):
     dependencies:
       client-only: 0.0.1
       react: 19.2.8
     optionalDependencies:
       '@babel/core': 7.29.17(supports-color@7.2.0)
+      babel-plugin-macros: 3.1.0
 
   suffix-thumb@6.1.0: {}
 
