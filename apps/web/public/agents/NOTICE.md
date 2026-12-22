@@ -24,9 +24,8 @@ Also from the same package and version, under the MIT license below:
 - `../auth/google.svg` and `../integrations/github.svg` are the unmodified
   `google-color.svg` and `github.svg` icons.
 
-Google, OpenClaw, Grok, Pi and GitHub marks belong to their respective
-owners. The icon license does not grant trademark rights. The chat and
-task symbols for Slack and Linear are original Agentrail artwork.
+Google, OpenClaw, Grok, Pi, GitHub, Slack and Linear marks belong to their
+respective owners. The icon license does not grant trademark rights.
 
 MIT License
 
