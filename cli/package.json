@@ -56,24 +56,24 @@
     "prepack": "node scripts/build.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
-    "@napi-rs/keyring": "2.1.2",
-    "agentrail-cli-sdk": "0.4.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@napi-rs/keyring": "2.1.3",
+    "agentrail-cli-sdk": "0.7.0",
     "ajv": "8.20.0",
     "ajv-draft-04": "1.0.0",
     "ajv-formats": "3.0.1",
     "commander": "15.1.0",
-    "compromise": "14.20.0",
+    "compromise": "14.21.0",
     "content-disposition": "2.0.1",
     "graphql": "16.13.1",
     "ipaddr.js": "2.5.0",
-    "mdast-util-from-markdown": "2.0.3",
-    "parse5": "8.0.1",
+    "mdast-util-from-markdown": "2.1.0",
+    "parse5": "8.1.1",
     "saxes": "6.0.0",
-    "tldts": "7.4.18",
-    "tldts-core": "7.4.18",
+    "tldts": "7.6.9",
+    "tldts-core": "7.6.9",
     "undici": "7.30.1",
-    "yaml": "2.9.0",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -85,10 +85,10 @@
     }
   },
   "devDependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "24.19.2",
     "esbuild": "0.28.2",
-    "eslint": "10.15.0",
+    "eslint": "10.17.0",
     "typescript": "6.0.3",
     "vitest": "5.1.0"
   }
