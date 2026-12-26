@@ -1,3 +1,4 @@
+import { contentSignalsFor } from '../../src/checks/foundations/site-file-checks.js';
 import { expect, it } from 'vitest';
 import { evaluateFamily } from '../support/families.js';
 import {
@@ -295,6 +296,42 @@ it('keeps uncollected optional protocols unverified rather than declaring them u
       outcome: 'unverified',
       reasonCode: 'collection.not_observed',
     }),
+  );
+});
+// Fails if a User-agent line with a digit, version or no name is skipped: its
+// rules would then join the group above and could block every agent.
+it.each(['MJ12bot', '360Spider', 'ExampleBot/1.0', ''])(
+  'keeps the rules for user-agent "%s" out of the group above it',
+  (agent) => {
+    const policy = parseRobots(
+      `User-agent: *\nDisallow: /admin\n\nUser-agent: ${agent}\nDisallow: /`,
+    );
+    expect(robotsAllows(policy, 'ChatGPT-User', '/pricing')).toBe(true);
+    expect(robotsAllows(policy, 'ChatGPT-User', '/admin')).toBe(false);
+  },
+);
+it('matches a robots group by its product token, without the version', () => {
+  const policy = parseRobots('User-agent: GPTBot/1.1\nDisallow: /');
+  expect(robotsAllows(policy, 'GPTBot', '/')).toBe(false);
+  expect(robotsAllows(policy, 'ChatGPT-User', '/')).toBe(true);
+});
+// Fails if a rule whose path the parser cannot use stops ending its group.
+it('ends a robots group at a rule whose path does not start with /', () => {
+  const policy = parseRobots(
+    'User-agent: *\nDisallow: *.pdf\n\nUser-agent: BadBot\nDisallow: /',
+  );
+  expect(robotsAllows(policy, 'ChatGPT-User', '/')).toBe(true);
+  expect(robotsAllows(policy, 'BadBot', '/')).toBe(false);
+});
+// Fails if Content-Signal groups are matched differently from robots rules.
+it('reads content signals by product token, in their own group', () => {
+  const text =
+    'User-agent: *\nContent-Signal: search=yes\n\nUser-agent: GPTBot/1.1\nContent-Signal: search=no\n\nUser-agent:\nContent-Signal: search=no';
+  expect(contentSignalsFor(text, 'GPTBot')).toEqual(
+    new Map([['search', 'no']]),
+  );
+  expect(contentSignalsFor(text, 'ChatGPT-User')).toEqual(
+    new Map([['search', 'yes']]),
   );
 });
 it('keeps an empty robots rule as a group boundary without making it restrictive', () => {

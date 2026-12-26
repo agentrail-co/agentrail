@@ -29,7 +29,7 @@ import {
   unavailable,
 } from './http.js';
 import { parseMarkdown } from './markdown.js';
-import { parseRobots, robotsAllows } from './robots.js';
+import { parseRobots, productToken, robotsAllows } from './robots.js';
 import { inspectSitemap, sitemapObservationUrls } from './sitemap.js';
 
 /** An llms.txt longer than this is a document, not a navigation index. */
@@ -122,13 +122,13 @@ export function contentSignalsFor(
   let collectingAgents = false;
   for (const raw of text.split(/\r?\n/u)) {
     const line = raw.replace(/#.*$/u, '').trim();
-    const agent = /^user-agent\s*:\s*(\S+)/iu.exec(line)?.[1];
-    if (agent) {
+    const agent = /^user-agent\s*:\s*(.*)$/iu.exec(line)?.[1];
+    if (agent !== undefined) {
       if (!current || !collectingAgents) {
         current = { agents: [], signals: [] };
         groups.push(current);
       }
-      current.agents.push(agent.toLowerCase());
+      current.agents.push(productToken(agent));
       collectingAgents = true;
       continue;
     }
