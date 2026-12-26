@@ -41,7 +41,13 @@ import {
   renderTable,
   terminalSafe,
 } from '../check/report.js';
-import { causeOf, CliError, EXIT, type ExitCode } from '../errors.js';
+import {
+  causeOf,
+  CliError,
+  EXIT,
+  isParseArgsError,
+  type ExitCode,
+} from '../errors.js';
 import { VERSION } from '../version.js';
 
 export interface CheckStream {
@@ -141,12 +147,6 @@ function usage(message: string): CliError {
     EXIT.usage,
     `${message}\nRun agentrail check --help for its options.`,
   );
-}
-
-function isParseArgsError(error: unknown): error is TypeError {
-  if (!(error instanceof TypeError)) return false;
-  const { code } = error as TypeError & { code?: unknown };
-  return typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS_');
 }
 
 function numberIn(

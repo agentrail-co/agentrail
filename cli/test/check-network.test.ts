@@ -97,6 +97,22 @@ describe('the network agentrail check uses', () => {
       expect(loaded.filter((url) => forbidden.test(url))).toEqual([]);
   });
 
+  // Fails if explain opens any connection or loads the signed-in code.
+  it('explain contacts nothing', async () => {
+    const { code, stdout, log } = await recorded([
+      'explain',
+      'ard-catalog',
+      '--format',
+      'json',
+    ]);
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toHaveProperty('id', 'ard-catalog');
+    expect(log.filter((entry) => entry.type !== 'module')).toEqual([]);
+    expect(log.filter((entry) => entry.url?.includes('/commander/'))).toEqual(
+      [],
+    );
+  });
+
   // Fails if a signed-in command stops being recorded by the preload: the
   // test above would then pass without proving anything.
   it('records the modules another command loads', async () => {

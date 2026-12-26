@@ -27,34 +27,37 @@ function reachable(entry: string): Set<string> {
   return seen;
 }
 
-describe('what agentrail check loads', () => {
+describe('what agentrail check and explain load', () => {
   // Fails if someone imports, even transitively, the CLI's telemetry,
   // update check, session or sign-in code from the check: it would then run
   // beside a scan that promises to contact only the site it scans.
-  it('reaches none of the signed-in commands’ code', () => {
-    const files = [...reachable(join(src, 'commands', 'check.ts'))].map(
-      (file) => file.slice(src.length + 1),
-    );
-    expect(files).toContain('commands/check.ts');
-    for (const forbidden of [
-      'instrumentation.ts',
-      'updates.ts',
-      'runtime.ts',
-      'program.ts',
-      'session.ts',
-      'environments.ts',
-      'discovery.ts',
-      'mcp.ts',
-      'login.ts',
-      'credentials.ts',
-      'catalog.ts',
-    ])
-      expect(files).not.toContain(forbidden);
-  });
+  it.each(['check.ts', 'explain.ts'])(
+    '%s reaches none of the signed-in commands’ code',
+    (command) => {
+      const files = [...reachable(join(src, 'commands', command))].map((file) =>
+        file.slice(src.length + 1),
+      );
+      expect(files).toContain(`commands/${command}`);
+      for (const forbidden of [
+        'instrumentation.ts',
+        'updates.ts',
+        'runtime.ts',
+        'program.ts',
+        'session.ts',
+        'environments.ts',
+        'discovery.ts',
+        'mcp.ts',
+        'login.ts',
+        'credentials.ts',
+        'catalog.ts',
+      ])
+        expect(files).not.toContain(forbidden);
+    },
+  );
 
   // Fails if cli.ts loads the full program (and with it the telemetry and
   // the update check) at the top level instead of only for other commands.
-  it('is dispatched by cli.ts before the program is loaded', () => {
+  it('are dispatched by cli.ts before the program is loaded', () => {
     const { importedFiles } = ts.preProcessFile(
       readFileSync(join(src, 'cli.ts'), 'utf8'),
       true,
@@ -64,6 +67,7 @@ describe('what agentrail check loads', () => {
     expect(source).not.toMatch(/^import\s/mu);
     expect(importedFiles.map((file) => file.fileName).sort()).toEqual([
       './commands/check.js',
+      './commands/explain.js',
       './program.js',
       './runtime.js',
     ]);

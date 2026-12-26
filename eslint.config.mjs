@@ -1102,8 +1102,13 @@ export default tseslint.config(
   },
   {
     // `agentrail check` contacts only the URL it scans: no session,
-    // telemetry or update check is reachable from it.
-    files: ['cli/src/commands/check*.ts', 'cli/src/check/**/*.ts'],
+    // telemetry or update check is reachable from it. `agentrail explain`
+    // contacts nothing.
+    files: [
+      'cli/src/commands/check*.ts',
+      'cli/src/commands/explain.ts',
+      'cli/src/check/**/*.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -1124,7 +1129,7 @@ export default tseslint.config(
                 '@napi-rs/keyring',
               ],
               message:
-                'agentrail check contacts only the URL it scans: it never loads telemetry, update checks or sign-in code.',
+                'agentrail check contacts only the URL it scans, and explain nothing: they never load telemetry, update checks or sign-in code.',
             },
           ],
         },
