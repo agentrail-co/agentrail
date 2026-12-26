@@ -12,6 +12,14 @@ function robotsLine(raw: string): { name: string; value: string } | null {
     value: line.slice(colon + 1).trim(),
   };
 }
+/**
+ * The agent a User-agent value names: `*`, or its leading RFC 9309 product
+ * token ("GPTBot/1.1" names gptbot). A value without one (360Spider) is '',
+ * which matches no agent but still opens its own group.
+ */
+export function productToken(value: string): string {
+  return /^(?:\*(?!\S)|[a-z_-]+)/iu.exec(value)?.[0].toLowerCase() ?? '';
+}
 export function parseRobots(text: string) {
   const groups: { agents: string[]; rules: Rule[] }[] = [],
     sitemaps: string[] = [];
@@ -32,16 +40,9 @@ export function parseRobots(text: string) {
         groups.push(group);
         groupHasRules = false;
       }
-      // RFC 9309's product token is letters, _ and -, so "GPTBot/1.1" names
-      // GPTBot. A name without one (360Spider) matches no agent, but still
-      // opens its own group: its rules never join the group above.
-      group.agents.push(
-        value === '*'
-          ? '*'
-          : (/^[a-z_-]+/iu.exec(value)?.[0] ?? '').toLowerCase(),
-      );
+      group.agents.push(productToken(value));
     } else if (['allow', 'disallow'].includes(name) && group) {
-      if (value === '' || value.startsWith('/')) groupHasRules = true;
+      groupHasRules = true;
       if (value.startsWith('/'))
         group.rules.push({ allow: name === 'allow', path: value });
     } else if (name === 'sitemap' && URL.canParse(value)) sitemaps.push(value);
