@@ -67,6 +67,8 @@ describe('the update check', () => {
   // through the full program: `check` promises to contact only the site.
   it.each([
     [['help', 'check']],
+    [['help', 'explain']],
+    [['--json', 'explain', 'ard-catalog']],
     [['--json', 'check', 'http://127.0.0.1:1/']],
     [['--env', 'dev', 'check']],
   ])('never asks npm for %j', async (argv) => {

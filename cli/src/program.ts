@@ -46,6 +46,7 @@ const ISSUES_URL = 'https://github.com/agentrail-co/agentrail/issues';
 
 const BUILT_INS = [
   'check',
+  'explain',
   'login',
   'logout',
   'whoami',
@@ -238,6 +239,23 @@ function builtIns(program: Command, runtime: Runtime): void {
       throw new CliError(
         EXIT.usage,
         'Put check first, before any other flag: agentrail check <url> [options]. Run agentrail check --help for its options.',
+      );
+    });
+
+  // Run from cli.ts like check, so it loads no signed-in code either.
+  program
+    .command('explain')
+    .summary('Explain one readiness check: offline, no sign-in.')
+    .description(
+      'Print one Agent Readiness check’s layer, status, points, summary and fix guidance from the catalog this CLI ships with. Run agentrail explain --help for its options.',
+    )
+    .argument('[check-id]', 'The check to explain, such as ard-catalog.')
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .action(() => {
+      throw new CliError(
+        EXIT.usage,
+        'Put explain first, before any other flag: agentrail explain <check-id> [options]. Run agentrail explain --help for its options.',
       );
     });
 
@@ -666,12 +684,13 @@ export async function run(
   const [first, second] = words;
   // `check` promises to contact only the site it scans, and that holds when
   // it is reached through this program too (`agentrail --json check`,
-  // `agentrail help check`): no npm request rides on it.
-  const aboutCheck =
-    first === 'check' || (first === 'help' && second === 'check');
+  // `agentrail help check`): no npm request rides on it. `explain` promises
+  // to contact nothing.
+  const named = first === 'help' ? second : first;
+  const isLocal = named === 'check' || named === 'explain';
   const customServer = server ?? runtime.env.AGENTRAIL_SERVER;
   const notice =
-    aboutCheck || customServer !== undefined
+    isLocal || customServer !== undefined
       ? Promise.resolve(undefined)
       : updateNotice(runtime, argv).catch(
           (error: unknown) => `The update check failed:\n${inspect(error)}`,
@@ -680,7 +699,7 @@ export async function run(
     // Names each command as it runs, by its declared words, on every request
     // it makes to Agentrail.
     const commandRuntime =
-      aboutCheck || customServer === undefined || first === 'update'
+      isLocal || customServer === undefined || first === 'update'
         ? runtime
         : forServer(
             runtime,
