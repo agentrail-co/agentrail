@@ -29,6 +29,7 @@ describe('agentrail explain', () => {
     expect(stdout).toContain('/.well-known/ard.json');
     expect(stdout).toContain('How to fix');
     expect(stdout).toMatch(/^Reference {2}https:\/\//mu);
+    expect(stdout).toMatch(/^Verify \(first set .*\)\ncurl /mu);
   });
 
   // Fails if an emerging check's points read as if they count.

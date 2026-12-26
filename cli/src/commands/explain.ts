@@ -98,7 +98,9 @@ function renderText(check: ReturnType<typeof explanationOf>): string {
       '',
       `Note       ${fix.caveat}`,
       `Reference  ${fix.reference}`,
-      `Verify     ${fix.verification}`,
+      '',
+      'Verify (first set the $VARIABLE in the command to your own value)',
+      fix.verification,
     );
   return `${lines.join('\n')}\n`;
 }
