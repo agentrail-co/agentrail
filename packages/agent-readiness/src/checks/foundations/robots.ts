@@ -26,13 +26,20 @@ export function parseRobots(text: string) {
     const line = robotsLine(raw);
     if (!line) continue;
     const { name, value } = line;
-    if (name === 'user-agent' && /^(?:[a-z_-]+|\*)$/iu.test(value)) {
+    if (name === 'user-agent') {
       if (!group || groupHasRules) {
         group = { agents: [], rules: [] };
         groups.push(group);
         groupHasRules = false;
       }
-      group.agents.push(value.toLowerCase());
+      // RFC 9309's product token is letters, _ and -, so "GPTBot/1.1" names
+      // GPTBot. A name without one (360Spider) matches no agent, but still
+      // opens its own group: its rules never join the group above.
+      group.agents.push(
+        value === '*'
+          ? '*'
+          : (/^[a-z_-]+/iu.exec(value)?.[0] ?? '').toLowerCase(),
+      );
     } else if (['allow', 'disallow'].includes(name) && group) {
       if (value === '' || value.startsWith('/')) groupHasRules = true;
       if (value.startsWith('/'))

@@ -297,6 +297,23 @@ it('keeps uncollected optional protocols unverified rather than declaring them u
     }),
   );
 });
+// Fails if a User-agent line with a digit, version or no name is skipped: its
+// rules would then join the group above and could block every agent.
+it.each(['MJ12bot', '360Spider', 'ExampleBot/1.0', ''])(
+  'keeps the rules for user-agent "%s" out of the group above it',
+  (agent) => {
+    const policy = parseRobots(
+      `User-agent: *\nDisallow: /admin\n\nUser-agent: ${agent}\nDisallow: /`,
+    );
+    expect(robotsAllows(policy, 'ChatGPT-User', '/pricing')).toBe(true);
+    expect(robotsAllows(policy, 'ChatGPT-User', '/admin')).toBe(false);
+  },
+);
+it('matches a robots group by its product token, without the version', () => {
+  const policy = parseRobots('User-agent: GPTBot/1.1\nDisallow: /');
+  expect(robotsAllows(policy, 'GPTBot', '/')).toBe(false);
+  expect(robotsAllows(policy, 'ChatGPT-User', '/')).toBe(true);
+});
 it('keeps an empty robots rule as a group boundary without making it restrictive', () => {
   const policy = parseRobots(
     'User-agent: Alpha\nDisallow:\nUser-agent: Beta\nDisallow: /',
