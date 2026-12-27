@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { outputMode } from '../src/output.js';
+import { outputMode, render } from '../src/output.js';
 import { testRuntime } from './support/test-runtime.js';
 
 describe('output mode', () => {
@@ -30,5 +30,41 @@ describe('output mode', () => {
       env,
     });
     expect(outputMode(runtime, json)).toBe(expected);
+  });
+});
+
+describe('terminal list rendering', () => {
+  // Fails if primitive or mixed arrays are mistaken for record rows,
+  // losing values, splitting strings into columns or throwing on null.
+  it.each([
+    { items: [null] },
+    { items: ['alpha', 'beta'] },
+    { items: [1, 2, false, true] },
+    { items: [[1, 2], [3]] },
+    { items: [{ id: 'run-1' }, null, 42] },
+  ])('preserves non-record items: $items', ({ items }) => {
+    expect(render(items)).toBe(`${JSON.stringify(items, null, 2)}\n`);
+  });
+
+  it('retains the pagination cursor for a mixed list', () => {
+    const items = [null, { id: 'run-1' }];
+    expect(render({ items, nextCursor: 'next-page' })).toBe(
+      `${JSON.stringify(items, null, 2)}\nMore: --cursor next-page\n`,
+    );
+  });
+
+  // Fails if the fallback replaces conventional record tables.
+  it('keeps record tables and their pagination unchanged', () => {
+    const items = [{ id: 'a', score: 80 }, { id: 'b', score: 90 }];
+    const table = 'id  score\na   80\nb   90\n';
+    expect(render(items)).toBe(table);
+    expect(render({ items, nextCursor: 'next-page' })).toBe(
+      `${table}More: --cursor next-page\n`,
+    );
+  });
+
+  it('keeps the empty list message', () => {
+    expect(render([])).toBe('0 items\n');
+    expect(render({ items: [] })).toBe('0 items\n');
   });
 });
