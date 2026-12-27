@@ -86,7 +86,7 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.66.1"
   },
   "peerDependenciesMeta": {
     "playwright-core": {
@@ -96,6 +96,6 @@
   "devDependencies": {
     "@agentrail/config": "workspace:*",
     "@types/node": "24.13.3",
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.66.1"
   }
 }
