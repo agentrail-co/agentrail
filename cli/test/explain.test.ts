@@ -77,6 +77,17 @@ describe('agentrail explain', () => {
     expect(explain('zzz').stderr).not.toContain('Similar');
   });
 
+  // Fails if the closest spelling is cut from a crowded family of ids, or a
+  // typo in an id of one word finds nothing.
+  it.each([
+    ['mcp-sever', 'mcp-server'],
+    ['sitempa', 'sitemap'],
+  ])('suggests the closest spelling first for %s', (typo, meant) => {
+    expect(explain(typo).stderr).toMatch(
+      new RegExp(`Similar ids: ${meant}[,.]`, 'u'),
+    );
+  });
+
   it.each([
     ['no id', []],
     ['two ids', ['ard-catalog', 'ard-entries-valid']],

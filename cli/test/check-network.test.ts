@@ -52,6 +52,22 @@ async function recorded(
   };
 }
 
+/** Fails if the run loaded the telemetry, update-check or sign-in code. */
+function expectNoSignedInCode(log: readonly Logged[]): void {
+  const loaded = log
+    .filter((entry) => entry.type === 'module')
+    .map((entry) => entry.url ?? '');
+  for (const forbidden of [
+    /\/agentrail-cli-sdk\//u,
+    /\/commander\//u,
+    /\/@napi-rs\/keyring\//u,
+    /\/@modelcontextprotocol\//u,
+    // The chunks that hold the program, its telemetry and update check.
+    /\/dist\/(program|runtime)-[A-Z0-9]+\.js$/u,
+  ])
+    expect(loaded.filter((url) => forbidden.test(url))).toEqual([]);
+}
+
 let site: MockSite;
 beforeAll(async () => {
   if (!existsSync(bin))
@@ -83,18 +99,7 @@ describe('the network agentrail check uses', () => {
         port: site.port,
       });
 
-    const loaded = log
-      .filter((entry) => entry.type === 'module')
-      .map((entry) => entry.url ?? '');
-    for (const forbidden of [
-      /\/agentrail-cli-sdk\//u,
-      /\/commander\//u,
-      /\/@napi-rs\/keyring\//u,
-      /\/@modelcontextprotocol\//u,
-      // The chunks that hold the program, its telemetry and update check.
-      /\/dist\/(program|runtime)-[A-Z0-9]+\.js$/u,
-    ])
-      expect(loaded.filter((url) => forbidden.test(url))).toEqual([]);
+    expectNoSignedInCode(log);
   });
 
   // Fails if explain opens any connection or loads the signed-in code.
@@ -108,9 +113,7 @@ describe('the network agentrail check uses', () => {
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toHaveProperty('id', 'ard-catalog');
     expect(log.filter((entry) => entry.type !== 'module')).toEqual([]);
-    expect(log.filter((entry) => entry.url?.includes('/commander/'))).toEqual(
-      [],
-    );
+    expectNoSignedInCode(log);
   });
 
   // Fails if a signed-in command stops being recorded by the preload: the

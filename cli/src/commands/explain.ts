@@ -43,16 +43,40 @@ function usage(message: string): CliError {
   );
 }
 
-/** Up to three check ids that share the most words with `id`. */
+/** How many letters to add, drop or change to turn `a` into `b` (Levenshtein). */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 0; i < a.length; i++) {
+    const next = [i + 1];
+    for (let j = 0; j < b.length; j++)
+      next.push(
+        Math.min(
+          (row[j + 1] ?? 0) + 1,
+          (next[j] ?? 0) + 1,
+          (row[j] ?? 0) + (a[i] === b[j] ? 0 : 1),
+        ),
+      );
+    row = next;
+  }
+  return row[b.length] ?? 0;
+}
+
+/**
+ * Up to three check ids that share the most words with `id`, the closest
+ * spelling first among equals. An id at most two letters off needs no word
+ * in common: `sitempa` is `sitemap`.
+ */
 function similarIds(id: string): string[] {
-  const words = new Set(id.toLowerCase().split(/[^a-z0-9]+/u));
+  const typed = id.toLowerCase();
+  const words = new Set(typed.split(/[^a-z0-9]+/u));
   return [...catalogById.keys()]
     .map((known) => ({
       known,
       shared: known.split('-').filter((word) => words.has(word)).length,
+      distance: editDistance(typed, known),
     }))
-    .filter(({ shared }) => shared > 0)
-    .sort((a, b) => b.shared - a.shared)
+    .filter(({ shared, distance }) => shared > 0 || distance <= 2)
+    .sort((a, b) => b.shared - a.shared || a.distance - b.distance)
     .slice(0, 3)
     .map(({ known }) => known);
 }
