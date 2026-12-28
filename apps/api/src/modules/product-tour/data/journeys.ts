@@ -152,6 +152,8 @@ export function journeySteps(
       status: 403,
     },
   ];
+  // Each later step carries the trace of the one before it.
+  const linkId = (index: number) => `${sampleId(140 + index)}:trace`;
   return {
     representation: journey.id,
     items: requests.slice(0, limit).map((http, index) => {
@@ -173,7 +175,7 @@ export function journeySteps(
         context: {
           isAnchor: index === 0,
           placement: 'proven',
-          viaLinkId: null,
+          viaLinkId: index === 0 ? null : linkId(index),
           layer: index,
           sourceAt: at,
           receivedAt: at,
@@ -185,7 +187,16 @@ export function journeySteps(
       };
     }),
     nextCursor: null,
-    links: [],
+    links: requests.slice(1, limit).map((_, index) => ({
+      id: linkId(index + 1),
+      from: sampleId(140 + index),
+      to: sampleId(141 + index),
+      rule: 'trace',
+      status: 'active',
+      causal: true,
+      checks: [],
+      estimate: null,
+    })),
     edges: requests.slice(1, limit).map((_, index) => ({
       from: sampleId(140 + index),
       to: sampleId(141 + index),

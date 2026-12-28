@@ -729,6 +729,65 @@ describe('journeys list', () => {
     expect(reads).toEqual([3, 3]);
   });
 
+  // Fails if someone puts the name or a sign-in over a journey's inferred steps
+  // in the list, or counts a name's steps where one is ambiguous: such a step
+  // reads so whatever joins it, so the count would leave out steps it covers.
+  it('says how many steps a name covers, and claims no sign-in a guess may have brought', async () => {
+    const row = (id: string, inferred: number, ambiguous: number) => ({
+      id,
+      actor: {
+        kind: 'agent' as const,
+        name: 'Codex',
+        basis: 'declared' as const,
+        signedIn: true,
+      },
+      harness: null,
+      steps: 26,
+      verified: 26 - inferred - ambiguous,
+      inferred,
+      ambiguous,
+      surfaces: ['auth' as const],
+      entry: { surface: 'edge' as const, kind: 'page', http: null },
+      startedAt: at,
+      endedAt: at,
+      lastReceivedAt: at,
+    });
+    read = () =>
+      Promise.resolve({
+        items: [
+          row('guessed', 21, 0),
+          row('held', 20, 1),
+          row('proven', 0, 0),
+          {
+            ...row('person', 21, 0),
+            actor: {
+              kind: 'person' as const,
+              name: null,
+              basis: 'verified' as const,
+              signedIn: true,
+            },
+          },
+        ],
+        total: 4,
+        page: 1,
+        pageSize: 25,
+      });
+    await show();
+    const [guessed, held, proven, person] = [
+      ...container.querySelectorAll('tbody tr'),
+    ].map((line) => ({
+      who: line.querySelector('td')?.textContent,
+      signIn: line.querySelector('[aria-label]')?.getAttribute('aria-label'),
+    }));
+    expect(guessed?.who).toContain('Declared · on 5 of 26 steps');
+    expect(guessed?.signIn).toBe(copy.surfaceLabel('auth'));
+    expect(held?.who).not.toContain(' of 26 steps');
+    expect(held?.signIn).toBe(copy.surfaceLabel('auth'));
+    expect(proven?.who).not.toContain(' of 26 steps');
+    expect(person?.who).toContain('on 5 of 26 steps');
+    expect(proven?.signIn).toBe(copy.signedInOn('example.com'));
+  });
+
   // Fails if step linkage reverts to a single horizontal bar, exceeds the 12-pill
   // cap, or restores bordered square boxes around Touched surface icons.
   it('renders vertical step-linkage capsule pills capped at 12 and unboxed surface icons', async () => {

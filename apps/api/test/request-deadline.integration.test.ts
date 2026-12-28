@@ -1,8 +1,13 @@
+import { connect } from 'node:net';
 import type { DatabaseRuntime } from '@agentrail/db';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp, ORDINARY_ROUTE_DEADLINE_MS } from '../src/app.js';
+import {
+  buildApp,
+  ORDINARY_ROUTE_DEADLINE_MS,
+  REQUEST_RECEIVE_TIMEOUT_MS,
+} from '../src/app.js';
 import { createNoopTelemetry } from '../src/observability/reporter.js';
 import { ordinaryRouteDeadlinePlugin } from '../src/plugins/ordinary-route-deadline.js';
 import type { ApiConfig } from '../src/plugins/config.js';
@@ -393,6 +398,209 @@ describe('a download held to progress instead of the deadline', () => {
         message: 'Something went wrong on our side. Try again in a moment.',
         requestId: response.headers.get('x-request-id'),
       });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('HTTP request receive timeout and Fastify lifecycle', () => {
+  const uncaught: unknown[] = [];
+  const recordUncaught = (error: unknown) => uncaught.push(error);
+  beforeEach(() => {
+    uncaught.length = 0;
+    process.on('uncaughtException', recordUncaught);
+  });
+  afterEach(() => {
+    process.off('uncaughtException', recordUncaught);
+  });
+
+  it('sets a finite request receive timeout at or above Node headersTimeout', async () => {
+    const app = await buildApp({
+      config,
+      database: database(),
+      logger: pino({ enabled: false }),
+      telemetry: createNoopTelemetry(),
+    });
+    try {
+      expect(app.server.requestTimeout).toBe(REQUEST_RECEIVE_TIMEOUT_MS);
+      expect(app.server.requestTimeout).toBeGreaterThanOrEqual(
+        app.server.headersTimeout,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('closes an incomplete chunked body on an unknown path once the request receive timeout elapses', async () => {
+    const app = await buildApp({
+      config,
+      database: database(),
+      logger: pino({ enabled: false }),
+      telemetry: createNoopTelemetry(),
+    });
+    // Scale the server's configured limits down proportionally so removing
+    // requestTimeout (0) keeps it at 0 and fails this test.
+    app.server.requestTimeout = Math.round(app.server.requestTimeout / 400);
+    app.server.headersTimeout = Math.round(app.server.headersTimeout / 400);
+    (
+      app.server as typeof app.server & {
+        connectionsCheckingInterval: number;
+      }
+    ).connectionsCheckingInterval = 50;
+
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('expected TCP server address');
+    }
+
+    try {
+      const outcome = await new Promise<{
+        firstLine: string;
+        stayedOpen: boolean;
+      }>((resolve) => {
+        let received = '';
+        let stayedOpen = false;
+        const socket = connect(address.port, '127.0.0.1', () => {
+          socket.write(
+            'POST /unknown-path HTTP/1.1\r\n' +
+              'Host: 127.0.0.1\r\n' +
+              'Content-Type: application/json\r\n' +
+              'Transfer-Encoding: chunked\r\n' +
+              '\r\n' +
+              'c\r\n' +
+              '{"x":"aaaaaa\r\n',
+          );
+        });
+        const guard = setTimeout(() => {
+          stayedOpen = true;
+          socket.destroy();
+        }, 2_000);
+        socket.on('data', (chunk: Buffer) => {
+          received += chunk.toString('latin1');
+        });
+        socket.on('error', () => undefined);
+        socket.on('close', () => {
+          clearTimeout(guard);
+          resolve({
+            firstLine: received.split('\r\n', 1)[0] ?? '',
+            stayedOpen,
+          });
+        });
+      });
+
+      expect(outcome.stayedOpen).toBe(false);
+      expect(outcome.firstLine).toBe('HTTP/1.1 408 Request Timeout');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('does not throw an uncaught error when an ordinary deadline fires while a stream is still open', async () => {
+    const app = await buildApp({
+      config,
+      database: database(),
+      logger: pino({ enabled: false }),
+      telemetry: createNoopTelemetry(),
+    });
+    await app.register(async (scope) => {
+      await scope.register(ordinaryRouteDeadlinePlugin, { deadlineMs: 150 });
+      scope.get('/test/ordinary-stream', (_request, reply) =>
+        reply.type('application/x-ndjson').send(
+          Readable.from(
+            (function* () {
+              for (let i = 0; i < 400; i += 1) {
+                yield Buffer.alloc(65_536, 0x78);
+              }
+            })(),
+          ),
+        ),
+      );
+    });
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const status = await new Promise<number>((resolve, reject) => {
+        const request = httpRequest(`${origin}/test/ordinary-stream`, (res) => {
+          res.once('data', () => {
+            res.pause();
+            setTimeout(() => {
+              res.destroy();
+              resolve(res.statusCode ?? 0);
+            }, 500);
+          });
+          res.on('error', () => undefined);
+        });
+        request.on('error', reject);
+        request.end();
+      });
+
+      expect(status).toBe(200);
+      expect((await fetch(`${origin}/health`)).status).toBe(200);
+      expect(uncaught).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('does not log FST_ERR_REP_ALREADY_SENT when a client leaves mid-handler', async () => {
+    const logged: Array<{ err?: { code?: string }; msg?: string }> = [];
+    const destination = {
+      write(line: string) {
+        logged.push(
+          JSON.parse(line) as { err?: { code?: string }; msg?: string },
+        );
+      },
+    };
+    const app = await buildApp({
+      config,
+      database: database(),
+      logger: pino({ level: 'warn' }, destination),
+      telemetry: createNoopTelemetry(),
+    });
+    const entered = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    app.addHook('onSend', (_request, _reply, _payload, done) => {
+      setTimeout(done, 20);
+    });
+    await app.register(async (scope) => {
+      await scope.register(ordinaryRouteDeadlinePlugin, { deadlineMs: 2_000 });
+      scope.get('/test/mid-handler-leave', async (request) => {
+        void request.signal;
+        entered.resolve();
+        try {
+          await wait(150);
+          return { ok: true };
+        } finally {
+          finished.resolve();
+        }
+      });
+    });
+
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('expected TCP server address');
+    }
+
+    try {
+      const socket = connect(address.port, '127.0.0.1', () => {
+        socket.write(
+          'GET /test/mid-handler-leave HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n',
+        );
+      });
+      socket.on('error', () => undefined);
+      await entered.promise;
+      socket.destroy();
+      await finished.promise;
+      await wait(100);
+
+      expect(
+        logged.filter(
+          (entry) => entry.err?.code === 'FST_ERR_REP_ALREADY_SENT',
+        ),
+      ).toEqual([]);
+      expect(uncaught).toEqual([]);
     } finally {
       await app.close();
     }

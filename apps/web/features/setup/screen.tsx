@@ -30,17 +30,12 @@ import { OnboardingPreview } from '../../components/layout/onboarding-preview';
 import { OnboardingStage } from '../../components/layout/onboarding-stage';
 import { CallbackNotice } from '../integrations/callback-notice';
 import { integrationsCopy } from '../integrations/copy';
+import { IntegrationLogo } from '../integrations/integration-logo';
 import { setupCopy as copy } from './copy';
 import { setupPageGate } from './gate-policy';
 import { FramePanel } from './setup-frame';
 
 type Vendor = IntegrationConnectionList['vendors'][number];
-
-const logos: Record<IntegrationProvider, string> = {
-  github: '/integrations/github.svg',
-  slack: '/integrations/slack.svg',
-  linear: '/integrations/linear.svg',
-};
 
 export function SetupScreen() {
   const { organization, workspace } = useOrganization();
@@ -299,15 +294,7 @@ function ToolCard({
       )}
     >
       <div className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-background">
-        {/* Same static vendor marks as the Integrations cards. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          alt=""
-          src={logos[vendor.provider]}
-          width={22}
-          height={22}
-          className={vendor.provider === 'github' ? 'dark:invert' : undefined}
-        />
+        <IntegrationLogo provider={vendor.provider} size={22} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

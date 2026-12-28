@@ -3,6 +3,7 @@ import type { NormalizedJourneyFilters } from '@agentrail/contracts';
 import type {
   JourneyActorBasis,
   JourneyActorKind,
+  JourneyAlertAgentBasis,
   JourneyAnchorBasis,
   JourneyMemberState,
   JourneyRevisionKind,
@@ -326,9 +327,13 @@ export interface ClickHouseSettledJourneysReader {
   ): Promise<SettledJourneyRow[]>;
   /**
    * Alert outcomes counted by who walked their settled journey: per the
-   * outcome's job, result and stop, the journey's harness (else its
-   * actor), model and whether every step was proven, as the Alerts
-   * page's PostgreSQL counts group them. Only agents' journeys count, and
+   * outcome's job, result and stop, the agent and model the outcome names
+   * and whether every step was proven, as the Alerts page's PostgreSQL
+   * counts group them. An outcome names the agent recorded on it, nobody
+   * (`unnamed`) included, with its recorded model: that wins over the
+   * journey's. One whose `agent_basis` is null was stored before that was
+   * kept, and names the journey's harness, else its actor, with the
+   * journey's model. Only agents' journeys count, and
    * outcomes whose journey ClickHouse does not hold settled before
    * `range.before` are not counted, as an inner join leaves them out.
    */
@@ -339,6 +344,9 @@ export interface ClickHouseSettledJourneysReader {
       readonly workflow_id: string | null;
       readonly result: string | null;
       readonly stop_id: string | null;
+      readonly agent: string | null;
+      readonly agent_basis: JourneyAlertAgentBasis | null;
+      readonly agent_model: string | null;
     }[],
     range: SettledRange,
   ): Promise<

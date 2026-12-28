@@ -36,7 +36,7 @@ import { dominantHost } from './journey-timeline';
 import { stepFailed, type ObservedJourneyView } from './journey-view';
 import { mapCopy as copy } from './map-copy';
 import { SurfaceGlyph } from './parts';
-import { actorName } from './present';
+import { actorName, namedSteps } from './present';
 
 type Selection =
   | { kind: 'place'; place: string; visit: number | null }
@@ -145,6 +145,7 @@ export function JourneyMapView({
           <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
             {copy.summary(
               actorName(view.inspection.journey.actor),
+              namedSteps(view.inspection),
               dominantHost(view.steps),
             )}
           </span>

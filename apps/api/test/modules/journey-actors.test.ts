@@ -5,6 +5,7 @@ import {
   actorOf as actorWith,
   actorStepOf,
   rawCrawlerOf,
+  traceDeciding,
   type ActorStep,
 } from '../../src/modules/journey-linking/actors.js';
 import { checkedName } from '../../src/modules/journey-linking/identity.js';
@@ -85,15 +86,56 @@ it('stamps a crawler that was served a marker without echoing one', () => {
   expect(rawCrawlerOf(event)).toBe('ShapBot');
 });
 
-// Fails if someone also ignores echoed markers when stamping a crawler.
-it('preserves a crawler that echoed a valid marker for linking', () => {
+// Fails if a listed crawler that follows a link we marked is linked for the
+// code it returned, or if the same is done to a client no list names, whose
+// returned code may be all that ties it to its journey.
+it('stamps a listed crawler that returned a code, and keeps a client no list names', () => {
   const base = pairedEvent('crawler-echoed-marker', 0);
-  const event: LinkageEvent = {
+  const returned = (userAgent: string): LinkageEvent => ({
     ...base,
-    actor: { ...base.actor, userAgent: 'ShapBot/0.1.0' },
+    actor: { ...base.actor, userAgent },
     markers: { served: [], seen: [mintMarker(new Uint8Array(8).fill(1))] },
+  });
+  expect(rawCrawlerOf(returned('ShapBot/0.1.0'))).toBe('ShapBot');
+  expect(rawCrawlerOf(returned('ExampleSpider/2.1'))).toBe('');
+});
+
+// Fails if someone reads Meta's bare string as its crawler again, though its
+// assistant's fetches send it too, or in another case or beside a space, reads the whole of it as a token (its long
+// form is only ever the crawler's), or names who it was: an agent, a crawler,
+// or the person whose account it was used with.
+it("keeps Meta's bare fetch, and says no more than that it is Meta's", () => {
+  const base = pairedEvent('meta-bare', 0);
+  const from = (userAgent: string): LinkageEvent => ({
+    ...base,
+    actor: { ...base.actor, userAgent },
+  });
+  const bare = from('meta-webindexer/1.1');
+  expect(rawCrawlerOf(bare)).toBe('');
+  expect(rawCrawlerOf(from(' Meta-WebIndexer/1.1 '))).toBe('');
+  const unsure = {
+    kind: 'unknown',
+    name: 'Meta fetch (indexer or assistant)',
+    basis: null,
   };
-  expect(rawCrawlerOf(event)).toBe('');
+  expect(actorOf([actorStepOf(bare, null)])).toEqual({
+    ...unsure,
+    signedIn: false,
+  });
+  expect(actorOf([actorStepOf({ ...bare, principal: user }, null)])).toEqual({
+    ...unsure,
+    signedIn: true,
+  });
+  for (const long of [
+    'meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))',
+  ]) {
+    expect(rawCrawlerOf(from(long))).toBe('meta-webindexer');
+    expect(actorOf([actorStepOf(from(long), null)])).toMatchObject({
+      kind: 'crawler',
+      name: 'meta-webindexer',
+    });
+  }
 });
 
 // Fails if edge-minted single-hop traces/sessions or OTLP server spans exempt
@@ -194,6 +236,70 @@ it('keeps MCP calls, principals and returned sessions even on listed crawler UAs
   expect(
     rawCrawlerOf({ ...edge, session: { id: 'cli:run', previousId: null } }),
   ).toBe('');
+});
+
+// Fails if someone lets a crawler's request take with it a step that shows its
+// own caller or session, a browser's step, an MCP call, or a step no other
+// step of the request opened.
+it('leaves to its request only an app server\x27s step that shows no caller of its own', () => {
+  const base = pairedEvent('behind-the-edge', 0);
+  const span: NonNullable<LinkageEvent['span']> = {
+    traceId: '1'.repeat(32),
+    spanId: '2'.repeat(16),
+    parentSpanId: '3'.repeat(16),
+    kind: 'server',
+    publicEntry: false,
+    subtreeSpanIds: [],
+    links: [],
+  };
+  const inner: LinkageEvent = { ...base, span };
+  expect(traceDeciding(inner)).toBe(span.traceId);
+  // A crawler follows the links it finds, so a code it returned ties it to none.
+  expect(
+    traceDeciding({
+      ...inner,
+      markers: { served: [], seen: [mintMarker(new Uint8Array(8).fill(1))] },
+    }),
+  ).toBe(span.traceId);
+  const { actor } = base;
+  const judgedByItself: readonly Partial<LinkageEvent>[] = [
+    { principal: user },
+    { session: { id: 'returned', previousId: null } },
+    { registration: { id: 'reg-1', phase: 'created', claimedBy: null } },
+    {
+      cli: {
+        name: 'example',
+        version: null,
+        command: null,
+        run: '00000000-0000-4000-8000-000000000000',
+        sequence: 1,
+        mode: 'agent',
+        sessionFrom: 'run',
+        agent: null,
+        agentVersion: null,
+        evidence: [],
+        sdkVersion: '0.1.0',
+      },
+    },
+    { actor: { ...actor, client: 'claude-code' } },
+    {
+      actor: {
+        ...actor,
+        signature: {
+          agent: 'https://agent.example',
+          keyId: null,
+          outcome: 'verified',
+        },
+      },
+    },
+    { surface: 'browser' },
+    { surface: 'mcp', kind: 'tool.call' },
+    { surface: 'edge' },
+    { span: { ...span, parentSpanId: null } },
+    { span: null },
+  ];
+  for (const own of judgedByItself)
+    expect([own, traceDeciding({ ...inner, ...own })]).toEqual([own, null]);
 });
 
 describe('who walked a journey', () => {
@@ -911,6 +1017,30 @@ describe('a crawler the list does not name', () => {
       'FlowHuntAmICited',
     ],
     ['FlowHuntAmICited/backlinks (+https://flowhunt.test)', 'FlowHuntAmICited'],
+    // A name that says agent and then bot is a bot's.
+    [
+      'Mozilla/5.0 (compatible; ExampleAgentBot/1.0; +https://example.com)',
+      'ExampleAgentBot',
+    ],
+    // Nor does a name act for someone that is the header's own, or holds a
+    // crawler's word, or ends in the letters of user by chance.
+    ['CustomUserAgent/1.0 (+https://example.com)', 'CustomUserAgent'],
+    ['SiteAuditAgent/1.0 (+https://example.com)', 'SiteAuditAgent'],
+    [
+      'Mozilla/5.0 (compatible; CrawlerAgent/1.0; +https://example.com)',
+      'CrawlerAgent',
+    ],
+    [
+      'Mozilla/5.0 (compatible; ExampleSurveyAgent/1.0; +info@example.com)',
+      'ExampleSurveyAgent',
+    ],
+    ['PagePeruser/1.0 (+https://example.com)', 'PagePeruser'],
+    // The version after a space, which is not the name of an old browser.
+    [
+      'Mozilla/5.0 (compatible; ExampleBot 1.0; +https://example.com)',
+      'ExampleBot',
+    ],
+    ['Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; ExampleBot)', null],
     // No contact URL: its first product token calls itself a crawler.
     ['ExampleSpider/2.1', 'ExampleSpider'],
     // A browser's shape with no clean name of its own.
@@ -976,6 +1106,27 @@ describe('a crawler the list does not name', () => {
     expect(actorOf([step({ userAgent })]).kind).toBe(kind);
   });
 
+  // Fails if a contact page alone makes a crawler of a client whose own name
+  // says it acts for someone, in either shape: its requests would be dropped
+  // before linking, or its journey left off the list.
+  it.each([
+    'ExampleAgent/2.1 (+https://example.com/agent)',
+    'Example-User/1.0 (+https://example.com/bot)',
+    'ExampleAssistant/1.0 (+https://example.com)',
+    'Mozilla/5.0 (compatible; ExampleAgent/2.1; +https://example.com/agent)',
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Example-User/1.0; +https://example.com/bot)',
+    'Mozilla/5.0 (compatible; ExampleAssistant/1.0; +https://example.com)',
+    'Mozilla/5.0 (compatible; ExampleAgent 1.0; +https://example.com/agent)',
+    'ExampleCheckoutAgent/1.0 (+https://example.com)',
+  ])('is never one that says it acts for someone: %s', (userAgent) => {
+    expect(actorOf([step({ userAgent })])).toEqual({
+      kind: 'unknown',
+      name: null,
+      basis: null,
+      signedIn: false,
+    });
+  });
+
   // Fails if a crawler's own word overrules the list, whose name and kind
   // stay the list's (`bingbot` is shown as Bingbot).
   it.each([
@@ -1014,7 +1165,7 @@ describe('a crawler the list does not name', () => {
       actorOf([
         signedBy(
           'https://acme.example',
-          'Mozilla/5.0 (compatible; AcmeAgent/1.0; +https://acme.example/agent)',
+          'Mozilla/5.0 (compatible; AcmeFetch/1.0; +https://acme.example/fetch)',
         ),
       ]),
     ).toEqual({
@@ -1037,7 +1188,7 @@ describe('a crawler the list does not name', () => {
         { ...step({}, null, 'person'), surface: 'browser', kind: 'page.view' },
       ]),
     ).toMatchObject({ kind: 'person', basis: 'observed' });
-    const contact = 'acme-agent/1.0 (+https://acme.example)';
+    const contact = 'acme-fetch/1.0 (+https://acme.example)';
     expect(
       actorOf([step({ userAgent: contact, client: 'acme-agent' })]),
     ).toMatchObject({ kind: 'agent', name: 'acme-agent' });

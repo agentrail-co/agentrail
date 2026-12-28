@@ -11,7 +11,7 @@ import semver from 'semver';
  */
 
 /** The JavaScript packages the instruction pack installs, all at one version. */
-export const JAVASCRIPT_SDK_VERSION = '0.5.1';
+export const JAVASCRIPT_SDK_VERSION = '0.8.0';
 
 /**
  * A JavaScript service's SDK by its kind. Go and Python have one SDK each,

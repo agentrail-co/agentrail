@@ -11,6 +11,7 @@ import type {
 export type LoadedJourney = {
   journey: JourneyInspection['journey'];
   behaviour: JourneyInspection['behaviour'];
+  attribution?: JourneyInspection['attribution'];
   steps: InspectedJourneyStep[];
   visualization: JourneyInspection['visualization'] & {
     order: { layers: string[][]; edges: JourneyOrderEdge[] };
@@ -37,6 +38,7 @@ export function loadedJourney(
   return {
     journey: inspection.journey,
     behaviour: inspection.behaviour,
+    attribution: inspection.attribution,
     steps,
     visualization: {
       ...inspection.visualization,

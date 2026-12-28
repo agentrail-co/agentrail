@@ -5,9 +5,10 @@ import {
   journeyFilterQuerySchema,
   journeyListQuerySchema,
   paginationQuerySchema,
+  type JourneyInspection,
 } from '@agentrail/contracts';
 
-import { NotFoundError } from '../../errors/index.js';
+import { InvariantViolationError, NotFoundError } from '../../errors/index.js';
 import {
   UNTRUSTED_NOTICE,
   countOf,
@@ -56,6 +57,29 @@ function journeyFiltersOf(
   });
 }
 
+/**
+ * What a journey's actor and sign-in rest on, for a caller that reads only the
+ * text. Counts alone: whoever made the calls chose the names.
+ */
+function attributionLine({ attribution }: JourneyInspection): string {
+  if (attribution === undefined)
+    throw new InvariantViolationError(
+      'A journey was read without the attribution this tool asks for.',
+    );
+  const others = new Set(attribution.otherAgents.map(({ name }) => name)).size;
+  return [
+    `Its actor is read from ${String(attribution.steps)} of them.`,
+    ...(others > 0
+      ? [
+          `Unproven steps name ${others === 1 ? '1 agent' : `${String(others)} agents`}: see attribution.otherAgents.`,
+        ]
+      : []),
+    ...(attribution.signedIn === 'inferred'
+      ? ['Only unproven steps were signed in.']
+      : []),
+  ].join(' ');
+}
+
 export function createJourneysAlertsToolHandlers(
   services: AgentToolServices,
 ): Readonly<Record<string, ToolHandler>> {
@@ -93,10 +117,11 @@ export function createJourneysAlertsToolHandlers(
       const workspaceId = await workspaceOf(context, input);
       const journeyId = required(input, 'journeyId');
       try {
-        const inspection = await journeys.inspect(context, {
-          workspaceId,
-          journeyId,
-        });
+        const inspection = await journeys.inspect(
+          context,
+          { workspaceId, journeyId },
+          { attribution: true },
+        );
         if ('movedTo' in inspection) {
           return result(
             `Journey ${journeyId} was merged into ${inspection.movedTo}. ${UNTRUSTED_NOTICE}`,
@@ -105,7 +130,7 @@ export function createJourneysAlertsToolHandlers(
           );
         }
         return result(
-          `Journey ${inspection.journey.id} (${inspection.journey.actor.kind}, ${String(inspection.journey.steps)} steps). ${UNTRUSTED_NOTICE}`,
+          `Journey ${inspection.journey.id} (${inspection.journey.actor.kind}, ${String(inspection.journey.steps)} steps). ${attributionLine(inspection)} ${UNTRUSTED_NOTICE}`,
           inspection,
           true,
         );

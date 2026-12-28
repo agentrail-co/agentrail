@@ -1,6 +1,7 @@
 import {
   journeyInspectionReadSchema,
   journeyReadHeadersSchema,
+  JOURNEY_ATTRIBUTION_HEADER,
   JOURNEY_DIAGNOSTICS_HEADER,
   JOURNEY_CRAWLER_HEADER,
   JOURNEY_IDENTITY_HEADER,
@@ -116,7 +117,9 @@ export const journeysRoutes: FastifyPluginAsync<JourneysRoutesOptions> = (
     },
     async (request) =>
       inspectionForReader(
-        await journeys.inspect(organizationContextOf(request), request.params),
+        await journeys.inspect(organizationContextOf(request), request.params, {
+          attribution: request.headers[JOURNEY_ATTRIBUTION_HEADER] === 'true',
+        }),
         {
           diagnostics: request.headers[JOURNEY_DIAGNOSTICS_HEADER] === 'true',
           identity: request.headers[JOURNEY_IDENTITY_HEADER] === 'true',

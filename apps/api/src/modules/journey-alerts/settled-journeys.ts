@@ -1,4 +1,8 @@
-import type { DatabaseExecutor, JourneyAlertResult } from '@agentrail/db';
+import type {
+  DatabaseExecutor,
+  JourneyAlertAgentBasis,
+  JourneyAlertResult,
+} from '@agentrail/db';
 
 import {
   createClickHouseSettledJourneysReader,
@@ -51,9 +55,21 @@ function settledOf(reader: RawStoreReader | undefined): SettledReader {
   return createClickHouseSettledJourneysReader(reader);
 }
 
-/** Who walked a journey, as the Alerts page names them. */
-function agentOf(head: SettledJourneyListRow): string | null {
-  return head.actor_harness ?? head.actor_name;
+/**
+ * Who an outcome names, where its journey is settled: the agent recorded on
+ * it, nobody included, or, on one stored before that was kept, the journey's
+ * own name, as PostgreSQL's reads have it.
+ */
+function agentOf(
+  outcome: {
+    readonly agent: string | null;
+    readonly agent_basis: JourneyAlertAgentBasis | null;
+  },
+  head: SettledJourneyListRow,
+): string | null {
+  return outcome.agent_basis === null
+    ? (head.actor_harness ?? head.actor_name)
+    : outcome.agent;
 }
 
 /** These settled agents' journeys' columns by id, for the ids ClickHouse holds. */
@@ -390,10 +406,11 @@ export async function readStopFirstJourneyAgents(
     (executor, includeUnstored) =>
       listStopFirstJourneyAgents(executor, { ...input, includeUnstored }),
   );
-  return rows.flatMap(({ stop_id, journey_id, agent, stored }) => {
-    if (stored) return [{ stop_id, agent }];
-    const head = heads.get(journey_id);
-    return head === undefined ? [] : [{ stop_id, agent: agentOf(head) }];
+  return rows.flatMap((row) => {
+    const { stop_id, agent } = row;
+    if (row.stored) return [{ stop_id, agent }];
+    const head = heads.get(row.journey_id);
+    return head === undefined ? [] : [{ stop_id, agent: agentOf(row, head) }];
   });
 }
 
@@ -424,11 +441,12 @@ export async function readStopJourneys(
       (executor, includeUnstored) =>
         listStopJourneys(executor, { ...input, after, includeUnstored }),
     );
-    for (const { journey_id, ended_at, agent, stored } of rows) {
-      const head = stored ? undefined : heads.get(journey_id);
-      if (stored) page.push({ journey_id, ended_at, agent });
+    for (const row of rows) {
+      const { journey_id, ended_at, agent } = row;
+      const head = row.stored ? undefined : heads.get(journey_id);
+      if (row.stored) page.push({ journey_id, ended_at, agent });
       else if (head !== undefined)
-        page.push({ journey_id, ended_at, agent: agentOf(head) });
+        page.push({ journey_id, ended_at, agent: agentOf(row, head) });
     }
     const last = rows.at(-1);
     if (rows.length < input.limit || last === undefined) break;
@@ -437,6 +455,11 @@ export async function readStopJourneys(
   }
   return page.slice(0, input.limit);
 }
+
+/** An outcome of a stop, with its settled journey. */
+type SettledStopJourney = Awaited<
+  ReturnType<typeof listUnstoredStopOutcomes>
+>[number] & { readonly head: SettledJourneyListRow };
 
 /** Outcomes of a stop whose journey PostgreSQL no longer holds, a page at a time. */
 const UNSTORED_STOP_PAGE = 50;
@@ -454,14 +477,7 @@ async function firstSettledAgentsOfStops(
   order: 'asc' | 'desc',
   cutoff: Date,
 ) {
-  const found = new Map<
-    string,
-    {
-      readonly journey_id: string;
-      readonly ended_at: Date;
-      readonly head: SettledJourneyListRow;
-    }
-  >();
+  const found = new Map<string, SettledStopJourney>();
   let pending = [...stopIds];
   for (let offset = 0; pending.length > 0; offset += UNSTORED_STOP_PAGE) {
     // Sequential: a stop's next page is read only while none so far is an agent's.
@@ -531,14 +547,7 @@ async function stopJourneyOf<
   );
   const settled =
     cutoff === null
-      ? new Map<
-          string,
-          {
-            readonly journey_id: string;
-            readonly ended_at: Date;
-            readonly head: SettledJourneyListRow;
-          }
-        >()
+      ? new Map<string, SettledStopJourney>()
       : await firstSettledAgentsOfStops(
           db,
           reader,
@@ -579,8 +588,11 @@ export async function readEarliestStopJourneys(
       return [
         {
           stop_id: stopId,
-          agent: agentOf(settled.head),
-          model: settled.head.actor_model,
+          agent: agentOf(settled, settled.head),
+          model:
+            settled.agent_basis === null
+              ? settled.head.actor_model
+              : settled.agent_model,
         },
       ];
     return stored === undefined
@@ -605,7 +617,7 @@ export async function readLatestStopJourneys(
           stop_id: stopId,
           journey_id: settled.journey_id,
           ended_at: settled.ended_at,
-          agent: agentOf(settled.head),
+          agent: agentOf(settled, settled.head),
         },
       ];
     return stored === undefined

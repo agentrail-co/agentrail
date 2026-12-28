@@ -132,6 +132,11 @@ export interface StoredEventRow {
   readonly event: unknown;
 }
 
+/** A stored event with the call that first sent it. */
+export interface CallEventRow extends StoredEventRow {
+  readonly call_id: string;
+}
+
 /** A journey's member with its stored event, and where it stood. */
 export interface MemberEventRow extends StoredEventRow {
   readonly journey_id: string;
@@ -313,7 +318,7 @@ export interface RawEventStore {
   /**
    * The events these calls added, by event id: a run's calls whose events no
    * run has linked, as the run read them. An event two of them sent is its
-   * first copy, across all of them. Each page reads the calls as given, never
+   * first copy, across all of them, with the call that copy came in. Each page reads the calls as given, never
    * the ledger: read again for every page, with a run's 10,000 calls in one
    * `= any(...)`, the ledger ran past PostgreSQL's 30 s statement timeout on
    * prod (Agentrail, 27 November 2026).
@@ -321,7 +326,22 @@ export interface RawEventStore {
   eventsOfCalls(
     scope: WorkspaceScope,
     input: TextPage & { readonly calls: readonly RawCall[] },
-  ): Promise<StoredEventRow[]>;
+  ): Promise<CallEventRow[]>;
+  /**
+   * Of these traces, the ones a crawler opened: an edge step stored in this
+   * range, both ends included, was stamped a crawler's visit as it was
+   * stored. That step is seldom in the run that reads the rest of its
+   * request, since a call holding nothing but crawler visits is never
+   * pending. A store that stamps no visits has none.
+   */
+  crawlerTraces(
+    scope: WorkspaceScope,
+    input: {
+      readonly traceIds: readonly string[];
+      readonly receivedFrom: Date;
+      readonly receivedTo: Date;
+    },
+  ): Promise<Set<string>>;
   /** These journeys' members with their events, by event id. */
   memberEvents(
     scope: WorkspaceScope,

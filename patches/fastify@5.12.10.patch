@@ -1,8 +1,7 @@
 diff --git a/lib/reply.js b/lib/reply.js
-index c87c1b888fc5f8fad44fb7930efb527dd9820943..1d4827ef18b1268c83bd010c50cd989dba6738ba 100644
 --- a/lib/reply.js
 +++ b/lib/reply.js
-@@ -24,6 +24,7 @@ const {
+@@ -24,6 +24,7 @@
    kTimeoutTimer,
    kOnAbort,
    kRequestSignal,
@@ -10,7 +9,7 @@ index c87c1b888fc5f8fad44fb7930efb527dd9820943..1d4827ef18b1268c83bd010c50cd989d
    kLogController
  } = require('./symbols.js')
  const {
-@@ -70,6 +71,7 @@ function Reply (res, request, log) {
+@@ -72,6 +73,7 @@
    this[kReplyIsError] = false
    this[kReplyIsRunningOnErrorHook] = false
    this.request = request
@@ -18,7 +17,7 @@ index c87c1b888fc5f8fad44fb7930efb527dd9820943..1d4827ef18b1268c83bd010c50cd989d
    this[kReplyHeaders] = {}
    this[kReplyTrailers] = null
    this[kReplyHasStatusCode] = false
-@@ -138,7 +140,7 @@ Reply.prototype.hijack = function () {
+@@ -140,7 +142,7 @@
      clearTimeout(this.request[kTimeoutTimer])
      this.request[kTimeoutTimer] = null
      if (this.request[kOnAbort]) {
@@ -27,7 +26,7 @@ index c87c1b888fc5f8fad44fb7930efb527dd9820943..1d4827ef18b1268c83bd010c50cd989d
        this.request[kOnAbort] = null
      }
    }
-@@ -982,7 +984,7 @@ function setupResponseListeners (reply) {
+@@ -1061,7 +1063,7 @@
        clearTimeout(reply.request[kTimeoutTimer])
        reply.request[kTimeoutTimer] = null
        if (reply.request[kOnAbort]) {
@@ -37,10 +36,9 @@ index c87c1b888fc5f8fad44fb7930efb527dd9820943..1d4827ef18b1268c83bd010c50cd989d
        }
      }
 diff --git a/lib/request.js b/lib/request.js
-index c20ad1a1a23a08722e22079f7f8e1847c714b120..53cab847f4c4b6a37c30ef8efe1f5dff22a74b9f 100644
 --- a/lib/request.js
 +++ b/lib/request.js
-@@ -14,6 +14,8 @@ const {
+@@ -14,6 +14,8 @@
    kRouteContext,
    kRequestOriginalUrl,
    kRequestSignal,
@@ -49,7 +47,7 @@ index c20ad1a1a23a08722e22079f7f8e1847c714b120..53cab847f4c4b6a37c30ef8efe1f5dff
    kOnAbort
  } = require('./symbols')
  const { FST_ERR_REQ_INVALID_VALIDATION_INVOCATION, FST_ERR_DEC_UNDECLARED } = require('./errors')
-@@ -221,11 +223,34 @@ Object.defineProperties(Request.prototype, {
+@@ -223,11 +225,35 @@
        if (ac) return ac.signal
        ac = new AbortController()
        this[kRequestSignal] = ac
@@ -62,8 +60,9 @@ index c20ad1a1a23a08722e22079f7f8e1847c714b120..53cab847f4c4b6a37c30ef8efe1f5dff
 -      this.raw.on('close', onAbort)
 -      this[kOnAbort] = onAbort
 +      const cleanup = () => {
++        // Never null the timer here: since 5.12.9 a null timer means the
++        // handler timeout took over the reply (hooks.js, wrap-thenable.js).
 +        clearTimeout(this[kTimeoutTimer])
-+        this[kTimeoutTimer] = null
 +        raw.removeListener('close', onRequestClose)
 +        response.removeListener('close', onResponseClose)
 +        response.removeListener('finish', cleanup)
@@ -88,10 +87,9 @@ index c20ad1a1a23a08722e22079f7f8e1847c714b120..53cab847f4c4b6a37c30ef8efe1f5dff
      }
    },
 diff --git a/lib/route.js b/lib/route.js
-index b73576e8ee814dcd8261d518c6db5adf954d81b9..f02775b6d2862c28a24628ff759d568f28263541 100644
 --- a/lib/route.js
 +++ b/lib/route.js
-@@ -51,7 +51,6 @@ const {
+@@ -53,7 +53,6 @@
    kRouteContext,
    kRequestSignal,
    kTimeoutTimer,
@@ -99,7 +97,7 @@ index b73576e8ee814dcd8261d518c6db5adf954d81b9..f02775b6d2862c28a24628ff759d568f
    kLogController
  } = require('./symbols.js')
  const { buildErrorHandler } = require('./error-handler')
-@@ -528,8 +527,9 @@ function buildRouting (options) {
+@@ -552,8 +551,9 @@
      // Handler timeout setup — only when configured (zero overhead otherwise)
      const handlerTimeout = context.handlerTimeout
      if (handlerTimeout > 0) {
@@ -110,9 +108,9 @@ index b73576e8ee814dcd8261d518c6db5adf954d81b9..f02775b6d2862c28a24628ff759d568f
 +      const ac = request[kRequestSignal]
  
        request[kTimeoutTimer] = setTimeout(() => {
-         if (!reply.sent) {
-@@ -540,14 +540,6 @@ function buildRouting (options) {
-         }
+         // If the reply has already ended (or was hijacked) the response
+@@ -601,14 +601,6 @@
+         reply.send(err)
        }, handlerTimeout)
  
 -      const onAbort = () => {
@@ -127,10 +125,9 @@ index b73576e8ee814dcd8261d518c6db5adf954d81b9..f02775b6d2862c28a24628ff759d568f
  
      if (hasLogger === true || context.onResponse !== null || handlerTimeout > 0) {
 diff --git a/lib/symbols.js b/lib/symbols.js
-index 507af35e7c03026373dfa704edd5ab3912705a16..17efac66b3ddf290bf44f6c1dcadf9dc1e2da9f9 100644
 --- a/lib/symbols.js
 +++ b/lib/symbols.js
-@@ -34,6 +34,7 @@ const keys = {
+@@ -34,6 +34,7 @@
    kRequestContentType: Symbol('fastify.request.contentType'),
    kRequestOriginalUrl: Symbol('fastify.request.originalUrl'),
    kRequestSignal: Symbol('fastify.request.signal'),

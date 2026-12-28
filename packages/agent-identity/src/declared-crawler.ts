@@ -13,20 +13,6 @@ import { MAX_USER_AGENT } from './user-agent-tokens.js';
 const BROWSER_SHAPED = /^Mozilla\//u;
 
 /**
- * A crawler that writes a browser's user agent and names itself in it.
- * `isbot` is read only for these: it calls every program that is not a
- * browser a bot, so it would class each MCP client and HTTP library alike.
- */
-export function crawlerPosingAsBrowser(
-  userAgent: string | null,
-  isbot: (text: string) => boolean,
-): boolean {
-  return (
-    userAgent !== null && BROWSER_SHAPED.test(userAgent) && isbot(userAgent)
-  );
-}
-
-/**
  * Browsers an agent drives, which `isbot` calls bots: headless and
  * automation browsers, and an app's own window (Cursor's, an Electron app,
  * whose `Cursor/` token `isbot` reads as Cursor's agent). A page opened in one
@@ -50,11 +36,30 @@ const CONTACT = /\+https?:\/\//u;
 /** A product name that calls itself a crawler: `ExampleBot`, `site-crawler`, `Baiduspider`. */
 const CRAWLER_WORD = /(?:bot|crawler|spider)$/iu;
 
+/**
+ * A product name that says it acts for someone: an agent, an assistant or a
+ * user's fetch (`ExampleAgent`, `ExampleAssistant`, `Example-User`). It gives
+ * a contact page as a crawler does, and is none.
+ */
+const ACTS_FOR_SOMEONE = /(?:agent|assistant|[_-]user)$/iu;
+
+/**
+ * What takes that back: the header's own name, left unchanged
+ * (`CustomUserAgent`), or a crawler's word for its work (`SiteAuditAgent`).
+ * A checkout is a buyer's, not a check.
+ */
+const WORKS_FOR_ITSELF =
+  /user[_-]?agent$|crawl|spider|bot|scan|survey|audit|monitor|uptime|check(?!out)/iu;
+
 /** A name as a crawler writes its own: a letter, then letters, digits, `.`, `_` or `-`. */
 const CLEAN_NAME = /^[a-z][\w.-]*$/iu;
 
-/** The name in `(compatible; Name/1.0; …)`, up to its `/`, `;` or `)`. */
-const COMPATIBLE = /compatible;\s*([^\s;()/]+)(?=[/;)])/iu;
+/**
+ * The name in `(compatible; Name/1.0; …)`, up to its `/`, `;` or `)`, or to a
+ * version after a space (`Name 1.0`), which old Internet Explorers write too
+ * (`MSIE 8.0`) and is no name of a crawler's.
+ */
+const COMPATIBLE = /compatible;\s*(?!MSIE\s)([^\s;()/]+)(?=[/;)]|\s+v?\d)/iu;
 
 /** The first product token's name, before its `/`: `ccrawl` in `ccrawl/1.0 (…)`. */
 function firstProductName(userAgent: string): string {
@@ -64,36 +69,56 @@ function firstProductName(userAgent: string): string {
 }
 
 /**
- * The name a crawler gives itself: the one in `(compatible; Name/1.0; …)`,
+ * The name a client gives itself: the one in `(compatible; Name/1.0; …)`,
  * else, where its user agent is not a browser's, its first product token's.
- * Null where that is no clean name or is longer than a client's own name may
- * be: a browser's first token is `Mozilla`, which names no one.
+ * Null where that is no clean name: a browser's first token is `Mozilla`,
+ * which names no one.
  */
-function ownName(
-  userAgent: string,
-  browserShaped: boolean,
-  maxNameLength: number,
-): string | null {
+function ownName(userAgent: string): string | null {
   const written =
     COMPATIBLE.exec(userAgent)?.[1] ??
-    (browserShaped ? null : firstProductName(userAgent));
-  return written !== null &&
-    written.length <= maxNameLength &&
-    CLEAN_NAME.test(written)
-    ? written
-    : null;
+    (BROWSER_SHAPED.test(userAgent) ? null : firstProductName(userAgent));
+  return written !== null && CLEAN_NAME.test(written) ? written : null;
+}
+
+/** Whether a client's own name says it acts for someone, and nothing against it. */
+function actsForSomeone(userAgent: string): boolean {
+  const name = ownName(userAgent);
+  return (
+    name !== null && ACTS_FOR_SOMEONE.test(name) && !WORKS_FOR_ITSELF.test(name)
+  );
+}
+
+/**
+ * A crawler that writes a browser's user agent and names itself in it, unless
+ * by a name that acts for someone. `isbot` is read only for these: it calls
+ * every program that is not a browser a bot, so it would class each MCP
+ * client and HTTP library alike.
+ */
+export function crawlerPosingAsBrowser(
+  userAgent: string | null,
+  isbot: (text: string) => boolean,
+): boolean {
+  return (
+    userAgent !== null &&
+    BROWSER_SHAPED.test(userAgent) &&
+    !actsForSomeone(userAgent) &&
+    isbot(userAgent)
+  );
 }
 
 /**
  * A crawler a user agent declares that the list does not name, with the
- * name it gives itself; null where it declares none. One that writes a
- * browser's user agent declares itself by what `isbot` reads in it; any
- * other by its contact URL (`+https://…`) or a product name that ends in
- * bot, crawler or spider. Never a browser an agent drives, and never what
- * the list names, whatever its kind: the list wins, so a fetcher, a CLI or a
- * library (`Claude-User`, `curl`, `node`) is never read here; nor the MCP
- * fetch server, which fetches for an agent's task. One past 1,024
- * characters names nothing, as it names nothing on the list.
+ * name it gives itself, null where that is longer than a client's own name
+ * may be; null where it declares none. One that writes a browser's user agent
+ * declares itself by what `isbot` reads in it; any other by its contact URL
+ * (`+https://…`) or a product name that ends in bot, crawler or spider.
+ * Never one whose own name says it acts for someone (`actsForSomeone`),
+ * never a browser an agent drives, and never what the list names, whatever
+ * its kind: the list wins, so a fetcher, a CLI or a library (`Claude-User`,
+ * `curl`, `node`) is never read here; nor the MCP fetch server, which fetches
+ * for an agent's task. One past 1,024 characters names nothing, as it names
+ * nothing on the list.
  */
 export function declaredCrawlerOf(
   userAgent: string | null,
@@ -108,11 +133,11 @@ export function declaredCrawlerOf(
     agentOfUserAgent(userAgent) !== null
   )
     return null;
-  const browserShaped = BROWSER_SHAPED.test(userAgent);
-  const declares = browserShaped
+  const declares = BROWSER_SHAPED.test(userAgent)
     ? crawlerPosingAsBrowser(userAgent, isbot)
-    : CONTACT.test(userAgent) || CRAWLER_WORD.test(firstProductName(userAgent));
-  return declares
-    ? { name: ownName(userAgent, browserShaped, maxNameLength) }
-    : null;
+    : CRAWLER_WORD.test(firstProductName(userAgent)) ||
+      (!actsForSomeone(userAgent) && CONTACT.test(userAgent));
+  if (!declares) return null;
+  const name = ownName(userAgent);
+  return { name: name !== null && name.length <= maxNameLength ? name : null };
 }

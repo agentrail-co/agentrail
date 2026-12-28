@@ -25,6 +25,13 @@ import { useConnectAnswer } from './use-connect-answer';
 
 const ORGANIZATION_LABEL_ID = 'connect-organization-label';
 const ORGANIZATION_HINT_ID = 'connect-organization-hint';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Whether the address the browser goes back to is on the person's computer. */
+function onThisComputer(returnHost: string) {
+  const address = URL.parse(`http://${returnHost}`);
+  return address !== null && LOOPBACK_HOSTS.has(address.hostname);
+}
 
 /**
  * Approving an MCP host or the CLI: what the app asked for, and the
@@ -97,9 +104,23 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
   const selected =
     choice ?? (selectable.length === 1 ? selectable[0]?.id : undefined);
   const device = request.userCode !== null;
+  // A sign-in with a code is the CLI's, or an app the sign-in server's own
+  // code page has just named as unchecked. Any other app chose its own name.
+  const titleBefore = device ? copy.terminalTitleBefore : copy.titleBefore;
   return (
     <PagePanel
-      title={copy.title(request.app.name)}
+      className="wrap-anywhere"
+      title={
+        request.app.name === null ? (
+          copy.pageTitle
+        ) : (
+          <>
+            {titleBefore}{' '}
+            {/* A paragraph of its own: bidi characters in the name stay in it. */}
+            <bdi className="inline-block">{request.app.name}</bdi>
+          </>
+        )
+      }
       description={copy.description}
       aria-busy={answer.busy}
       footer={
@@ -124,6 +145,9 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
         </>
       }
     >
+      {request.app.name !== null && !device ? (
+        <p className="text-[13px] font-medium">{copy.nameUnchecked}</p>
+      ) : null}
       <SignedInAs uid={uid} locked={answer.busy} />
       <MetaList>
         <MetaItem label={copy.access}>
@@ -132,9 +156,14 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
             {copy.accessHints[request.server]}
           </span>
         </MetaItem>
-        {request.app.returnHost ? (
+        {request.app.returnHost !== null ? (
           <MetaItem label={copy.returnsTo}>
             <span className="break-all">{request.app.returnHost}</span>
+            {onThisComputer(request.app.returnHost) ? (
+              <span className="block text-xs font-normal text-muted-foreground">
+                {copy.returnsToThisComputer}
+              </span>
+            ) : null}
           </MetaItem>
         ) : null}
       </MetaList>

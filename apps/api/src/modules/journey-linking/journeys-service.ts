@@ -6,6 +6,7 @@ import {
 import { normalizeJourneyFilters } from '@agentrail/contracts';
 import type {
   Journey,
+  JourneyAttribution,
   JourneyFilterQuery,
   JourneySummaryResponse,
   JourneyInspectionRead,
@@ -49,6 +50,7 @@ import {
 } from './journeys-repository.js';
 import {
   createJourneyReadStore,
+  type JourneyDetailRow,
   type JourneyListRow,
   type JourneyReadStore,
 } from './read-store.js';
@@ -65,6 +67,7 @@ import {
   journeyReference,
   presentJourneySteps,
 } from './journeys-presentation.js';
+import { attributionOf } from './summary.js';
 import { placedStepsOf } from './views.js';
 import { mcpCallOf, sdkMcpCallOf, sdkMcpSpanOf } from './sdk-mcp.js';
 import {
@@ -106,9 +109,14 @@ export interface JourneysService {
     scope: { readonly orgId: string; readonly workspaceId: string },
     query: JourneyFilterQuery,
   ): Promise<NonNullable<JourneySummaryResponse['crawlerVisits']>>;
+  /**
+   * With `attribution`, also who took its guessed steps, which reads the
+   * whole of a journey that has any: only for a caller that shows it.
+   */
   inspect(
     context: OrganizationAccessContext,
     params: JourneyParams,
+    asked?: { readonly attribution: boolean },
   ): Promise<JourneyInspectionRead>;
   steps(
     context: OrganizationAccessContext,
@@ -485,6 +493,43 @@ export function createJourneysService(deps: {
     });
   }
 
+  /**
+   * Who took the steps the journey's own name does not cover, read from its
+   * stored detail (`stored`, read only where a step is not proven) and events.
+   */
+  async function attributionFor(
+    scope: { readonly orgId: string; readonly workspaceId: string },
+    row: JourneyDetailRow,
+    stored: Awaited<ReturnType<JourneyReadStore['findJourneyDetail']>> | null,
+    raw: RawEventStore,
+  ): Promise<JourneyAttribution> {
+    if (stored === null)
+      return {
+        steps: row.events,
+        otherAgents: [],
+        signedIn: row.actor_signed_in ? 'proven' : null,
+      };
+    if (stored === undefined)
+      throw new InconsistentLinkageError('A stored journey has no detail.');
+    const detail = linkedJourneyDetailSchema.parse(stored.detail);
+    // A journey of a backend's telemetry was linked from its projection,
+    // which its detail keeps; any other from its stored events.
+    const events =
+      detail.telemetry?.events ??
+      (
+        await raw.eventsByIds(
+          scope,
+          detail.journey.events.map(({ eventId }) => eventId),
+          stored.first_received_at ?? undefined,
+        )
+      ).map(({ event }) => linkageEventSchema.parse(event));
+    return attributionOf(
+      detail,
+      new Map(events.map((event) => [event.id, event])),
+      row.actor_signed_in,
+    );
+  }
+
   /** Queue-only mode's crawler visits, which are no journeys there. */
   async function crawlerVisitsOf(
     scope: { readonly orgId: string; readonly workspaceId: string },
@@ -652,7 +697,7 @@ export function createJourneysService(deps: {
       return listForScope({ orgId: workspace.orgId, workspaceId }, query);
     },
 
-    async inspect(context, params) {
+    async inspect(context, params, asked = { attribution: false }) {
       const workspace = await accessContext.requireWorkspace(
         db,
         context,
@@ -676,7 +721,13 @@ export function createJourneysService(deps: {
           const facts = await raw.journeyFacts(scope, params.journeyId);
           return {
             row: found,
+            mode,
             facts,
+            // Every step proven to the anchor leaves no other group to name.
+            detail:
+              asked.attribution && found.inferred + found.ambiguous > 0
+                ? await readStore.findJourneyDetail(tx, scope, found.id)
+                : null,
             journeys: await describe(scope, [found], raw),
           };
         },
@@ -686,7 +737,7 @@ export function createJourneysService(deps: {
         if (movedTo === undefined) throw recordNotFound('journey');
         return { movedTo };
       }
-      const { row, facts, journeys } = held;
+      const { row, facts, journeys, mode, detail } = held;
       const run = await findWorkspaceJourneyRun(db, {
         ...scope,
         runId: row.run_id,
@@ -711,6 +762,19 @@ export function createJourneysService(deps: {
                   ? undefined
                   : storedIdentitySchema.parse(facts.identity),
               ),
+        ...(asked.attribution
+          ? {
+              attribution: await attributionFor(
+                scope,
+                row,
+                detail,
+                rawStoreFor(mode, db, {
+                  reader: deps.rawReader,
+                  sequential: includesRecentJourney([row]),
+                }),
+              ),
+            }
+          : {}),
         visualization: {
           representation: representationOf(row),
           // Its run's end; once retention has deleted the run, the journey's

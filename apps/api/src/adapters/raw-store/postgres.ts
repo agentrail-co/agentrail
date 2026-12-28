@@ -16,6 +16,8 @@ export function createPostgresRawStore(
     callCounts: (scope, calls) => linking.callCounts(executor, scope, calls),
     eventsOfCalls: (scope, input) =>
       linking.eventsOfCalls(executor, scope, input),
+    // PostgreSQL stores no crawler stamp: its runs link every visit.
+    crawlerTraces: () => Promise.resolve(new Set()),
     memberEvents: (scope, input) =>
       linking.memberEvents(executor, scope, input),
     witnessSteps: (scope, input) =>

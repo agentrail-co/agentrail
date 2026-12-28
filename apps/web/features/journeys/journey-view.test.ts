@@ -4,12 +4,13 @@ import {
   tracePlacement,
   recordedAction,
   gapBefore,
+  journeyNarrative,
 } from './journey-view';
 import { blockSpan, layoutJourney, observedGaps } from './journey-layout';
 import { journeyTrace } from './journey-timeline';
 import { inspectionFixture, onePage } from './test/inspection';
 import { EMPTY_EVENT_FILTERS, matchingEvents } from './journey-events';
-import { loadedJourney } from './loaded-journey';
+import { loadedJourney, type LoadedJourney } from './loaded-journey';
 import { journeysCopy } from './copy';
 import { whoBuilt } from './present';
 
@@ -41,6 +42,60 @@ describe('who built the agent', () => {
         disagreement: { declared: 'Codex', behaved: 'Claude Code' },
       }).disagreement,
     ).toBe('Calls itself Codex, behaves like Claude Code');
+  });
+});
+
+describe('what the summary says a journey did', () => {
+  // Six steps: a session holds the first three together, and `rule` joins the
+  // rest to it.
+  const joined = (rule: 'inferred' | 'nested_call' | 'session') => {
+    const detail = inspectionFixture(6);
+    for (const [index, link] of detail.visualization.links.entries())
+      link.rule = index === 2 ? rule : 'session';
+    return detail;
+  };
+  const said = (detail: LoadedJourney) =>
+    journeyNarrative(buildJourneyView(detail));
+
+  // Fails if someone counts every step under the journey's name again, stops
+  // at a step's own link (the last two follow the guess by a session), or
+  // takes a nested call for proof.
+  it.each(['inferred', 'nested_call'] as const)(
+    'credits the name with its proven steps alone past an %s link',
+    (rule) => {
+      expect(said(joined(rule))).toBe(
+        'Claude Code requested 2 pages and made 1 MCP call. 3 more steps may be someone else’s.',
+      );
+      expect(said(joined('session'))).toBe(
+        'Claude Code requested 3 pages and made 3 MCP calls.',
+      );
+    },
+  );
+
+  // Fails if someone reads the step's placement instead of its path: a step
+  // another journey may also claim reads ambiguous, whatever joins it here.
+  it('credits the name with a step proofs join though it is ambiguous', () => {
+    const detail = joined('inferred');
+    for (const step of detail.steps) step.context.placement = 'ambiguous';
+    expect(said(detail)).toContain('requested 2 pages and made 1 MCP call.');
+  });
+
+  // Fails if someone says a step on the sign-in surface signed in: it may
+  // carry no account, under a heading that says "Possibly signed in".
+  it('says a sign-in step was reached, not that it signed in', () => {
+    const detail = joined('session');
+    for (const step of detail.steps) step.surface = 'auth';
+    expect(said(detail)).toBe('Claude Code reached sign-in.');
+  });
+
+  // Fails if someone calls steps inferred, or the name's, when the steps that
+  // would say which are not read yet: a long journey may sign in late.
+  it('says a step joins through steps not read yet', () => {
+    const detail = joined('session');
+    detail.steps = detail.steps.slice(4);
+    expect(said(detail)).toBe(
+      '2 steps join the journey through steps not read yet.',
+    );
   });
 });
 

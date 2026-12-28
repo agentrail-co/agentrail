@@ -9,7 +9,7 @@ import {
   alertJobsOf,
   matchJourney,
   type AlertJob,
-  type JourneyOutcome,
+  type MatchedOutcome,
 } from '../../src/modules/journey-alerts/matcher.js';
 import {
   buildOutsideBreakdown,
@@ -111,29 +111,33 @@ function journey(steps: LinkageEvent[]) {
   return { actorName: 'Claude Code', steps };
 }
 
-const evaluated = (...outcomes: JourneyOutcome[]) => ({
+const evaluated = (...outcomes: MatchedOutcome[]) => ({
   kind: 'evaluated',
   outcomes,
 });
 
-const finished = (job: AlertJob): JourneyOutcome => ({
+/** `decidedBy` is the index of the step whose agent the outcome names. */
+const finished = (job: AlertJob, decidedBy: number): MatchedOutcome => ({
   kind: 'job',
   workflowId: job.workflowId,
   workflowVersionId: job.workflowVersionId,
   result: 'finished',
+  decidedBy: `event-${String(decidedBy)}`,
 });
 
 const stopped = (
   job: AlertJob,
   stopKey: string,
   answer: string,
-): JourneyOutcome => ({
+  decidedBy: number,
+): MatchedOutcome => ({
   kind: 'job',
   workflowId: job.workflowId,
   workflowVersionId: job.workflowVersionId,
   result: 'stopped',
   stopKey,
   answer,
+  decidedBy: `event-${String(decidedBy)}`,
 });
 
 describe('Matching a journey to jobs', () => {
@@ -159,6 +163,7 @@ describe('Matching a journey to jobs', () => {
           result: 'stopped',
           stopKey: 'send_email',
           answer: '422',
+          decidedBy: 'event-2',
         },
       ],
     });
@@ -221,7 +226,7 @@ describe('Matching a journey to jobs', () => {
       [],
     );
     expect(inside).toEqual(
-      evaluated(stopped(sendFirstEmail, 'send_email', '403')),
+      evaluated(stopped(sendFirstEmail, 'send_email', '403', 1)),
     );
     expect(outside).toEqual(
       evaluated({
@@ -229,6 +234,7 @@ describe('Matching a journey to jobs', () => {
         surface: 'api',
         stopKey: 'api.mailer.test 403',
         answer: '403',
+        decidedBy: 'event-0',
       }),
     );
   });
@@ -245,7 +251,7 @@ describe('Matching a journey to jobs', () => {
       [],
     );
     expect(match).toEqual(
-      evaluated(stopped(sendFirstEmail, 'sign_in:send_email', '401')),
+      evaluated(stopped(sendFirstEmail, 'sign_in:send_email', '401', 1)),
     );
   });
 
@@ -263,7 +269,7 @@ describe('Matching a journey to jobs', () => {
     );
     expect(match).toEqual(
       evaluated(
-        stopped(sendFirstEmail, 'after:verify_domain', 'never_reached'),
+        stopped(sendFirstEmail, 'after:verify_domain', 'never_reached', 1),
       ),
     );
   });
@@ -297,10 +303,10 @@ describe('Matching a journey to jobs', () => {
       [],
     );
     expect(refused).toEqual(
-      evaluated(stopped(verifyDomain, 'add_domain', '422')),
+      evaluated(stopped(verifyDomain, 'add_domain', '422', 0)),
     );
     expect(sent).toEqual(
-      evaluated(finished(sendFirstEmail), finished(verifyDomain)),
+      evaluated(finished(sendFirstEmail, 3), finished(verifyDomain, 2)),
     );
   });
 
@@ -337,7 +343,7 @@ describe('Matching a journey to jobs', () => {
       { surface: 'edge' },
     );
     expect(matchJourney(journey([page]), [openSent], [])).toEqual(
-      evaluated(finished(openSent)),
+      evaluated(finished(openSent, 0)),
     );
   });
 
@@ -360,6 +366,7 @@ describe('Matching a journey to jobs', () => {
       surface: 'api',
       stopKey: 'api.mailer.test 404',
       answer: '404',
+      decidedBy: 'event-1',
     });
     expect(endedAt('/wp-admin/setup.php')).toEqual(group);
     expect(endedAt('/.env')).toEqual(group);
@@ -414,6 +421,7 @@ describe('Matching a journey to jobs', () => {
         surface: 'api',
         stopKey: 'auth.mailer.test 404',
         answer: '404',
+        decidedBy: 'event-1',
       }),
     );
   });
@@ -482,7 +490,7 @@ describe('Matching a journey to jobs', () => {
       [sendFirstEmail],
       [],
     );
-    expect(withPort443).toEqual(evaluated(finished(sendFirstEmail)));
+    expect(withPort443).toEqual(evaluated(finished(sendFirstEmail, 1)));
 
     const outside443 = matchJourney(
       journey([
@@ -502,6 +510,7 @@ describe('Matching a journey to jobs', () => {
         surface: 'api',
         stopKey: 'example.com 404',
         answer: '404',
+        decidedBy: 'event-0',
       }),
     );
 
@@ -523,6 +532,7 @@ describe('Matching a journey to jobs', () => {
         surface: 'api',
         stopKey: 'example.com 404',
         answer: '404',
+        decidedBy: 'event-0',
       }),
     );
 
@@ -544,6 +554,7 @@ describe('Matching a journey to jobs', () => {
         surface: 'api',
         stopKey: 'origin.example.com:10000 404',
         answer: '404',
+        decidedBy: 'event-0',
       }),
     );
   });
@@ -600,7 +611,7 @@ describe('Matching a journey to jobs', () => {
         evaluated({ kind: 'none' }),
       );
     expect(read(step(0, { ...http, path: '/publish' }))).toEqual(
-      evaluated(finished(publish)),
+      evaluated(finished(publish, 0)),
     );
     expect(
       read(
@@ -619,7 +630,7 @@ describe('Matching a journey to jobs', () => {
           },
         ),
       ),
-    ).toEqual(evaluated(finished(archive)));
+    ).toEqual(evaluated(finished(archive, 0)));
   });
 
   // Fails if an edge-captured `POST /mcp` (without tool visibility) matches a
@@ -800,9 +811,9 @@ describe('A tool call whose answer was not read', () => {
   // Fails too if someone counts it as a failure, raising a stop and an alert.
   it('counts the job neither finished nor stopped', () => {
     expect(sent(null)).toEqual(evaluated({ kind: 'none' }));
-    expect(sent(false)).toEqual(evaluated(finished(sendOverMcp)));
+    expect(sent(false)).toEqual(evaluated(finished(sendOverMcp, 1)));
     expect(sent(true)).toEqual(
-      evaluated(stopped(sendOverMcp, 'send_email', 'mcp_tool_error')),
+      evaluated(stopped(sendOverMcp, 'send_email', 'mcp_tool_error', 1)),
     );
   });
 });
@@ -838,7 +849,7 @@ describe('Production tracking deciding a journey', () => {
       attempt('unknown'),
     );
     expect(match).toEqual(
-      evaluated(stopped(sendFirstEmail, 'after:send_email', 'unknown')),
+      evaluated(stopped(sendFirstEmail, 'after:send_email', 'unknown', 0)),
     );
   });
 
@@ -858,9 +869,125 @@ describe('Production tracking deciding a journey', () => {
       attempt('failed'),
     );
     expect(match).toEqual(
-      evaluated(stopped(sendFirstEmail, 'send_email', 'failed')),
+      evaluated(stopped(sendFirstEmail, 'send_email', 'failed', 0)),
     );
   });
+
+  // Fails if someone names the first call at a step instead of the last, a
+  // refused step's later success or a later step, or a tracked attempt's
+  // start where the rules have a call of their own: each is a step another
+  // agent may have taken, so the alert would name the wrong one.
+  it.each<{
+    decides: string;
+    calls: [method: string, path: string, status: number][];
+    state?: 'completed' | 'failed' | 'unknown';
+    outcome: MatchedOutcome;
+  }>([
+    {
+      decides: 'a refusal: the last failed call at the step',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 422],
+        ['POST', '/emails', 403],
+        ['GET', '/emails', 200],
+      ],
+      outcome: stopped(sendFirstEmail, 'send_email', '403', 2),
+    },
+    {
+      decides: 'sign-in: the last 401 at the step',
+      calls: [
+        ['POST', '/emails', 401],
+        ['POST', '/emails', 401],
+        ['GET', '/audiences', 200],
+      ],
+      outcome: stopped(sendFirstEmail, 'sign_in:send_email', '401', 1),
+    },
+    {
+      decides: 'a stop after a step: the last call that completed it',
+      calls: [
+        ['POST', '/domains', 201],
+        ['POST', '/domains', 201],
+        ['POST', '/domains', 422],
+        ['GET', '/audiences', 200],
+      ],
+      outcome: stopped(sendFirstEmail, 'after:add_domain', 'never_reached', 1),
+    },
+    {
+      decides: 'a finish: the last call that completed the last step',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 202],
+        ['POST', '/emails', 202],
+        ['POST', '/emails', 422],
+      ],
+      outcome: finished(sendFirstEmail, 2),
+    },
+    {
+      decides: 'a completed attempt: the finishing call the rules read',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 202],
+      ],
+      state: 'completed',
+      outcome: finished(sendFirstEmail, 1),
+    },
+    {
+      decides: 'a completed attempt the rules read as stopped: its start',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 422],
+      ],
+      state: 'completed',
+      outcome: finished(sendFirstEmail, 0),
+    },
+    {
+      decides: "a failed attempt at a stop of the rules': their call",
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 422],
+      ],
+      state: 'failed',
+      outcome: stopped(sendFirstEmail, 'send_email', '422', 1),
+    },
+    {
+      decides: 'a failed attempt the rules read as finished: its start',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 202],
+      ],
+      state: 'failed',
+      outcome: stopped(sendFirstEmail, 'send_email', 'failed', 0),
+    },
+    {
+      decides: 'a quiet attempt the rules read as finished: their call',
+      calls: [
+        ['POST', '/api-keys', 201],
+        ['POST', '/emails', 202],
+      ],
+      state: 'unknown',
+      outcome: stopped(sendFirstEmail, 'after:send_email', 'unknown', 1),
+    },
+    {
+      decides: 'a quiet attempt the rules read nothing of: its start',
+      calls: [
+        ['GET', '/audiences', 200],
+        ['GET', '/audiences', 200],
+      ],
+      state: 'unknown',
+      outcome: stopped(sendFirstEmail, 'after:send_email', 'unknown', 0),
+    },
+  ])('names the step that decides $decides', ({ calls, state, outcome }) => {
+    expect(
+      matchJourney(
+        journey(calls.map((call, index) => step(index, api(...call)))),
+        [sendFirstEmail],
+        state === undefined
+          ? []
+          : [{ workflowId: 'wf_send', startEventId: 'event-0', state }],
+      ),
+    ).toEqual(evaluated(outcome));
+  });
+
   // Fails if someone lets a version with no steps into the alert jobs: a
   // failed attempt of it has no step to stop at, the matcher throws, and the
   // workspace's pass fails on every journey. Synthetic: Mailer's job written
@@ -946,7 +1073,7 @@ describe('Jobs that share steps', () => {
         [jobA, jobB],
         [],
       ),
-    ).toEqual(evaluated(finished(jobA)));
+    ).toEqual(evaluated(finished(jobA, 1)));
   });
 
   // Fails if someone gates every multi-step job finished on its last step
@@ -957,10 +1084,10 @@ describe('Jobs that share steps', () => {
     const ping = job('ping', [get('done', '/done')]);
     expect(
       matchJourney(journey([step(0, site('/doneA'))]), [jobA, jobB, jobC], []),
-    ).toEqual(evaluated(finished(jobC)));
+    ).toEqual(evaluated(finished(jobC, 0)));
     expect(
       matchJourney(journey([step(0, site('/done'))]), [jobA, jobB, ping], []),
-    ).toEqual(evaluated(finished(ping)));
+    ).toEqual(evaluated(finished(ping, 0)));
   });
 
   // Fails if someone allows the same terminal event to satisfy an overlapping
@@ -988,7 +1115,7 @@ describe('Jobs that share steps', () => {
         [overlapA, overlapB],
         [],
       ),
-    ).toEqual(evaluated(finished(overlapA), finished(overlapB)));
+    ).toEqual(evaluated(finished(overlapA, 1), finished(overlapB, 1)));
   });
 
   // Fails if someone counts every job when the calls split across jobs no
@@ -1049,7 +1176,7 @@ describe('A probe-named journey with a production attempt', () => {
   it('reads the tracked job, not a probe, once its attempt completed', () => {
     expect(
       matchJourney(probeJourney(sent), [probeJob], attempt('completed')),
-    ).toEqual(evaluated(finished(probeJob)));
+    ).toEqual(evaluated(finished(probeJob, 1)));
   });
 
   // Fails if someone files a probe-named journey with a pending attempt as

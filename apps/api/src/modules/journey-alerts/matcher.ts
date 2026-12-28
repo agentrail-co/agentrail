@@ -109,11 +109,25 @@ export type JourneyOutcome =
     };
 
 /**
+ * An outcome as the matcher read it. `decidedBy` is the event that decided
+ * it, whose agent the alert names: the failed call a refusal or a sign-in
+ * reports; the last call that completed the step a journey did not continue
+ * after, or finished a job at; an outside group's failed call; or, where
+ * production tracking decided and the rules have no such call, the attempt's
+ * start event.
+ */
+export type MatchedOutcome =
+  | Extract<JourneyOutcome, { kind: 'probe' | 'none' }>
+  | (Extract<JourneyOutcome, { kind: 'outside' | 'job' }> & {
+      readonly decidedBy: string;
+    });
+
+/**
  * `evaluate_later`: a production attempt the journey started is still
  * pending, so the journey is read again on a later pass.
  */
 export type JourneyMatch =
-  | { readonly kind: 'evaluated'; readonly outcomes: readonly JourneyOutcome[] }
+  | { readonly kind: 'evaluated'; readonly outcomes: readonly MatchedOutcome[] }
   | { readonly kind: 'evaluate_later' };
 
 /** An alert job always has steps (`alertJobsOf`). */
@@ -185,7 +199,7 @@ export function matchJourney(
   );
   const eventIds = new Set(journey.steps.map((event) => event.id));
 
-  const tracked = new Map<AlertJob, Exclude<WorkflowAttemptState, 'pending'>>();
+  const tracked = new Map<AlertJob, DecidingAttempt>();
   for (const job of jobs) {
     const attempt = attemptOf(
       attempts.filter(
@@ -193,8 +207,10 @@ export function matchJourney(
           each.workflowId === job.workflowId && eventIds.has(each.startEventId),
       ),
     );
-    if (attempt === 'pending') return { kind: 'evaluate_later' };
-    if (attempt !== null) tracked.set(job, attempt);
+    if (attempt === undefined) continue;
+    const { state } = attempt;
+    if (state === 'pending') return { kind: 'evaluate_later' };
+    tracked.set(job, { ...attempt, state });
   }
   // A production attempt the journey started outweighs its actor name: only
   // a probe-named journey production tracking never saw is a probe.
@@ -225,13 +241,14 @@ export function matchJourney(
  * was not read, so it is neither finished nor stopped.
  */
 type JobRead =
-  | { readonly result: 'finished' }
+  | { readonly result: 'finished'; readonly decidedBy: string }
   | { readonly result: 'not_reached' }
   | { readonly result: 'unknown' }
   | {
       readonly result: 'stopped';
       readonly stopKey: string;
       readonly answer: string;
+      readonly decidedBy: string;
     };
 
 /**
@@ -252,38 +269,41 @@ function readJob(job: AlertJob, steps: readonly LinkageEvent[]): JobRead {
     return {
       key: step.key,
       reached: matching.length > 0,
-      completed: matching.some((event) => callFailed(event) === false),
+      completed: matching.findLast((event) => callFailed(event) === false),
       unknown: matching.some((event) => callFailed(event) === null),
-      answer: failed === undefined ? null : answerOf(failed),
+      failed,
     };
   });
-  if (reads.at(-1)?.completed === true) return { result: 'finished' };
+  const finish = reads.at(-1)?.completed;
+  if (finish !== undefined) return { result: 'finished', decidedBy: finish.id };
   const lastReached = reads.findLast((read) => read.reached);
   if (lastReached === undefined) return { result: 'not_reached' };
-  if (!lastReached.completed && lastReached.unknown)
+  const { completed, failed } = lastReached;
+  if (completed === undefined && lastReached.unknown)
     return { result: 'unknown' };
   // Reached, not completed and nothing unknown: every call there failed, so
   // it has an answer.
-  if (!lastReached.completed && lastReached.answer !== null)
-    return lastReached.answer === '401'
-      ? {
-          result: 'stopped',
-          stopKey: `${SIGN_IN_PREFIX}${lastReached.key}`,
-          answer: '401',
-        }
-      : {
-          result: 'stopped',
-          stopKey: lastReached.key,
-          answer: lastReached.answer,
-        };
+  if (completed === undefined && failed !== undefined) {
+    const answer = answerOf(failed);
+    return {
+      result: 'stopped',
+      stopKey:
+        answer === '401'
+          ? `${SIGN_IN_PREFIX}${lastReached.key}`
+          : lastReached.key,
+      answer,
+      decidedBy: failed.id,
+    };
+  }
   // The last reached step is completed, so a completed step exists.
-  const lastCompleted = reads.findLast((read) => read.completed);
-  if (lastCompleted === undefined)
+  const lastCompleted = reads.findLast((read) => read.completed !== undefined);
+  if (lastCompleted?.completed === undefined)
     throw new CountedJobNeverReachedError(job.workflowId);
   return {
     result: 'stopped',
     stopKey: `${AFTER_PREFIX}${lastCompleted.key}`,
     answer: NEVER_REACHED,
+    decidedBy: lastCompleted.completed.id,
   };
 }
 
@@ -355,39 +375,61 @@ function plainFit(
 function decide(
   job: AlertJob,
   read: JobRead | undefined,
-  attempt: Exclude<WorkflowAttemptState, 'pending'> | null,
-): JourneyOutcome | [] {
+  attempt: DecidingAttempt | null,
+): MatchedOutcome | [] {
   const base = {
     kind: 'job',
     workflowId: job.workflowId,
     workflowVersionId: job.workflowVersionId,
   } as const;
-  if (attempt === 'completed') return { ...base, result: 'finished' };
+  const finish = read?.result === 'finished' ? read.decidedBy : undefined;
+  if (attempt?.state === 'completed')
+    return {
+      ...base,
+      result: 'finished',
+      decidedBy: finish ?? attempt.startEventId,
+    };
   if (read?.result === 'stopped') return { ...base, ...read };
   if (attempt === null) {
-    if (read?.result === 'finished') return { ...base, result: 'finished' };
+    if (finish !== undefined)
+      return { ...base, result: 'finished', decidedBy: finish };
     if (read?.result === 'unknown') return [];
     throw new CountedJobNeverReachedError(job.workflowId);
   }
   const last = job.steps.at(-1);
   if (last === undefined) throw new JobWithoutStepsError(job.workflowId);
-  return attempt === 'failed'
-    ? { ...base, result: 'stopped', stopKey: last.key, answer: 'failed' }
+  return attempt.state === 'failed'
+    ? {
+        ...base,
+        result: 'stopped',
+        stopKey: last.key,
+        answer: 'failed',
+        // Production tracking gave this answer, no call of the journey's did.
+        decidedBy: attempt.startEventId,
+      }
     : {
         ...base,
         result: 'stopped',
         stopKey: `${AFTER_PREFIX}${last.key}`,
         answer: TRACKING_UNKNOWN,
+        decidedBy: finish ?? attempt.startEventId,
       };
 }
 
-/** The deciding state among the journey's attempts of one workflow. */
+/** A settled production attempt, which decides instead of the rules. */
+type DecidingAttempt = AlertAttempt & {
+  readonly state: Exclude<WorkflowAttemptState, 'pending'>;
+};
+
+/** The deciding one among the journey's attempts of one workflow, the latest in its state. */
 function attemptOf(
   attempts: readonly AlertAttempt[],
-): WorkflowAttemptState | null {
-  for (const state of ['pending', 'completed', 'failed', 'unknown'] as const)
-    if (attempts.some((attempt) => attempt.state === state)) return state;
-  return null;
+): AlertAttempt | undefined {
+  for (const state of ['pending', 'completed', 'failed', 'unknown'] as const) {
+    const attempt = attempts.findLast((each) => each.state === state);
+    if (attempt !== undefined) return attempt;
+  }
+  return undefined;
 }
 
 /**
@@ -493,7 +535,7 @@ function answerOf(event: LinkageEvent): string {
  * else `none`, so the pass never reads it again. A failed call with no
  * HTTP part names no host, so it makes no group: `none`.
  */
-function outside(steps: readonly LinkageEvent[]): JourneyOutcome {
+function outside(steps: readonly LinkageEvent[]): MatchedOutcome {
   if (endsAtSignInWall(steps)) return { kind: 'none' };
   const last = steps.at(-1);
   if (last === undefined || callFailed(last) !== true || last.http === null)
@@ -504,6 +546,7 @@ function outside(steps: readonly LinkageEvent[]): JourneyOutcome {
     surface: surfaceOf(last),
     stopKey: `${normalizeHost(last.http.host)} ${answer}`,
     answer,
+    decidedBy: last.id,
   };
 }
 

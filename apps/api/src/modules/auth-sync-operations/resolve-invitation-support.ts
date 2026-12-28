@@ -12,6 +12,7 @@ import {
   findSupportExecutionAudit,
 } from './support-repository.js';
 import { findInvitationRecoveryContext } from './recovery-repository.js';
+import { leaseNeedsRenewal } from './operation-lifecycle.js';
 import {
   EXECUTION_ID_REUSED_MESSAGE,
   SupportCommandError,
@@ -228,12 +229,14 @@ export async function applyResolveInvitation(
       for (const candidate of evidence.candidates) {
         if (candidate.status === 'revoked') continue;
         const renewedAt = deps.now();
-        claimed = await deps.operations.renewLease(deps.database, {
-          operationId: claimed.id,
-          leaseToken: ownerToken,
-          leaseExpiresAt: new Date(renewedAt.getTime() + 2 * 60_000),
-          now: renewedAt,
-        });
+        if (leaseNeedsRenewal(claimed, ownerToken, renewedAt, 2 * 60_000)) {
+          claimed = await deps.operations.renewLease(deps.database, {
+            operationId: claimed.id,
+            leaseToken: ownerToken,
+            leaseExpiresAt: new Date(renewedAt.getTime() + 2 * 60_000),
+            now: renewedAt,
+          });
+        }
         const revoked = await deps.externalAuth.revokeInvitation(
           candidate.externalAuthId,
         );

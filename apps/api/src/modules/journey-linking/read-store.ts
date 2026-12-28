@@ -24,6 +24,7 @@ import type { NumberedPage } from '../../domain/page-number.js';
 import {
   countWorkspaceJourneys,
   findAccessibleJourneys,
+  findJourneyDetail,
   findJourneyHoldingEvent,
   findJourneyMembers,
   findJourneyStepDetail,
@@ -116,6 +117,15 @@ export interface JourneyReadStore {
     scope: WorkspaceScope,
     eventId: string,
   ): Promise<{ readonly journey_id: string } | undefined>;
+  /** A journey's stored detail, whole, and when its first step arrived. */
+  findJourneyDetail(
+    executor: DatabaseExecutor,
+    scope: WorkspaceScope,
+    journeyId: string,
+  ): Promise<
+    | { readonly detail: unknown; readonly first_received_at: Date | null }
+    | undefined
+  >;
   /** The part of a journey's stored detail these steps touch. */
   findJourneyStepDetail(
     executor: DatabaseExecutor,
@@ -483,6 +493,24 @@ export function createJourneyReadStore(deps: {
         before: cutoff,
       });
       return owner === undefined ? undefined : { journey_id: owner.journey_id };
+    },
+
+    async findJourneyDetail(executor, scope, journeyId) {
+      const stored = await findJourneyDetail(executor, { ...scope, journeyId });
+      if (stored !== undefined) return stored;
+      const cutoff = await settledReadCutoff(executor, scope);
+      if (cutoff === null) return undefined;
+      const [row] = await settled().findSettledJourneysByIds(
+        scope,
+        [journeyId],
+        { before: cutoff },
+      );
+      return row === undefined
+        ? undefined
+        : {
+            detail: JSON.parse(row.detail) as unknown,
+            first_received_at: row.first_received_at,
+          };
     },
 
     async findJourneyStepDetail(executor, scope, input) {

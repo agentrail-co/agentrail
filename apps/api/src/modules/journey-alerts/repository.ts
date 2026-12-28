@@ -3,6 +3,8 @@ import {
   sql,
   type DatabaseExecutor,
   type RawBuilder,
+  type JourneyActorBasis,
+  type JourneyAlertAgentBasis,
   type JourneyAlertEntrySurface,
   type JourneyAlertOutcomeKind,
   type JourneyAlertReplayReason,
@@ -604,7 +606,63 @@ export function listProductionAttempts(
     .where('workspace_id', '=', input.workspaceId)
     .where('environment', '=', 'production')
     .where('start_event_id', '=', sql<string>`any(${input.eventIds}::text[])`)
+    .orderBy('started_at')
+    .orderBy('id')
     .execute();
+}
+
+/**
+ * Who each of these agents' journeys' rows says walked it, as every read of
+ * a name shows it: its harness, else its actor, an empty name being none,
+ * with how that one is known. For a harness only the stored detail says
+ * that; where its identity was not kept, the actor's stands for it, which an
+ * agent's row always has (`linked_journeys_actor_check`). `proven` is whether
+ * every step is proven to its anchor, so the row's name covers them all.
+ */
+export function listJourneyNames(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & { readonly journeyIds: readonly string[] },
+) {
+  return executor
+    .selectFrom('linked_journeys')
+    .select([
+      'id',
+      'run_id',
+      sql<string | null>`nullif(coalesce(actor_harness, actor_name), '')`.as(
+        'name',
+      ),
+      sql<JourneyActorBasis>`case
+        when actor_harness is null then actor_basis::text
+        else coalesce(
+          detail #>> '{identity,harness,basis}', actor_basis::text
+        )
+      end`.as('basis'),
+      'actor_model as model',
+      sql<boolean>`inferred = 0 and ambiguous = 0`.as('proven'),
+    ])
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('actor_kind', '=', 'agent')
+    .where('id', '=', sql<string>`any(${input.journeyIds}::text[])`)
+    .execute();
+}
+
+/** A journey's stored detail, whole, while this run's is the one stored. */
+export function findJourneyDetailOfRun(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & {
+    readonly journeyId: string;
+    readonly runId: string;
+  },
+) {
+  return executor
+    .selectFrom('linked_journeys')
+    .select('detail')
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('id', '=', input.journeyId)
+    .where('run_id', '=', input.runId)
+    .executeTakeFirst();
 }
 
 /**
@@ -865,53 +923,71 @@ export interface OutcomeRow {
   readonly stopId: string | null;
   readonly answer: string | null;
   readonly endedAt: Date;
+  /** Who took the step that decided it; null where nobody is named. */
+  readonly agent: string | null;
+  /** Null where no step decided it, or none was read (a correction). */
+  readonly agentBasis: JourneyAlertAgentBasis | null;
+  readonly agentModel: string | null;
 }
 
-/** Preserve the original job version and timestamps when resolving a stop. */
+/**
+ * PostgreSQL takes at most 65,535 parameters in one statement, and an outcome
+ * binds 13: a page's journeys can count in enough jobs to pass that.
+ */
+const OUTCOMES_PER_STATEMENT = 4_000;
+
+/**
+ * Preserve the original job version, timestamps and agent when resolving a
+ * stop: a correction reads no step, so it names nobody.
+ */
 export async function insertOutcomes(
   executor: DatabaseExecutor,
   scope: WorkspaceScope,
   outcomes: readonly OutcomeRow[],
 ): Promise<void> {
-  if (outcomes.length === 0) return;
-  await executor
-    .insertInto('journey_alert_outcomes')
-    .values(
-      outcomes.map((outcome) => ({
-        org_id: scope.orgId,
-        workspace_id: scope.workspaceId,
-        journey_id: outcome.journeyId,
-        kind: outcome.kind,
-        workflow_id: outcome.workflowId,
-        workflow_version_id: outcome.workflowVersionId,
-        result: outcome.result,
-        stop_id: outcome.stopId,
-        answer: outcome.answer,
-        ended_at: outcome.endedAt,
-      })),
-    )
-    .onConflict((conflict) =>
-      conflict
-        .constraint('journey_alert_outcomes_journey_job_unique')
-        .doUpdateSet((eb) => ({
-          result: eb.ref('excluded.result'),
-          answer: eb.ref('excluded.answer'),
-          stop_id: eb.ref('excluded.stop_id'),
-        }))
-        .where('journey_alert_outcomes.org_id', '=', scope.orgId)
-        .where('journey_alert_outcomes.workspace_id', '=', scope.workspaceId)
-        .where('journey_alert_outcomes.result', '=', 'stopped')
-        .where((eb) =>
-          eb.or([
-            eb('excluded.result', '=', 'finished'),
-            eb.and([
-              eb('journey_alert_outcomes.answer', '=', 'unknown'),
-              eb('excluded.answer', '=', 'failed'),
+  const rows = outcomes.map((outcome) => ({
+    org_id: scope.orgId,
+    workspace_id: scope.workspaceId,
+    journey_id: outcome.journeyId,
+    kind: outcome.kind,
+    workflow_id: outcome.workflowId,
+    workflow_version_id: outcome.workflowVersionId,
+    result: outcome.result,
+    stop_id: outcome.stopId,
+    answer: outcome.answer,
+    ended_at: outcome.endedAt,
+    agent: outcome.agent,
+    agent_basis: outcome.agentBasis,
+    agent_model: outcome.agentModel,
+  }));
+  for (let at = 0; at < rows.length; at += OUTCOMES_PER_STATEMENT)
+    // Sequential: one transaction, so one connection.
+    // eslint-disable-next-line no-await-in-loop
+    await executor
+      .insertInto('journey_alert_outcomes')
+      .values(rows.slice(at, at + OUTCOMES_PER_STATEMENT))
+      .onConflict((conflict) =>
+        conflict
+          .constraint('journey_alert_outcomes_journey_job_unique')
+          .doUpdateSet((eb) => ({
+            result: eb.ref('excluded.result'),
+            answer: eb.ref('excluded.answer'),
+            stop_id: eb.ref('excluded.stop_id'),
+          }))
+          .where('journey_alert_outcomes.org_id', '=', scope.orgId)
+          .where('journey_alert_outcomes.workspace_id', '=', scope.workspaceId)
+          .where('journey_alert_outcomes.result', '=', 'stopped')
+          .where((eb) =>
+            eb.or([
+              eb('excluded.result', '=', 'finished'),
+              eb.and([
+                eb('journey_alert_outcomes.answer', '=', 'unknown'),
+                eb('excluded.answer', '=', 'failed'),
+              ]),
             ]),
-          ]),
-        ),
-    )
-    .execute();
+          ),
+      )
+      .execute();
 }
 
 /**
@@ -1029,6 +1105,23 @@ export async function countOutcomes(
 }
 
 /**
+ * Who an outcome's agent is, over `outcome` and its `journey`: the agent of
+ * the step that decided it, nobody included, or, on an outcome stored before
+ * that was kept, the journey's own name.
+ */
+const OUTCOME_AGENT = sql<string | null>`case
+  when outcome.agent_basis is null
+    then coalesce(journey.actor_harness, journey.actor_name)
+  else outcome.agent
+end`;
+
+/** That agent's model, from where its name is read. */
+const OUTCOME_MODEL = sql<string | null>`case
+  when outcome.agent_basis is null then journey.actor_model
+  else outcome.agent_model
+end`;
+
+/**
  * Whether a read that joins an outcome or a stop to its journey also keeps
  * the rows whose journey PostgreSQL no longer holds: in `clickhouse_settled`
  * the hot-window prune moves a settled journey to ClickHouse, and its
@@ -1084,6 +1177,9 @@ export function listUnstoredOutcomes(
       'outcome.workflow_id',
       'outcome.result',
       'outcome.stop_id',
+      'outcome.agent',
+      'outcome.agent_basis',
+      'outcome.agent_model',
     ])
     .where('outcome.org_id', '=', input.orgId)
     .where('outcome.workspace_id', '=', input.workspaceId);
@@ -1148,9 +1244,13 @@ export async function listUnstoredStopOutcomes(
     stop_id: string;
     journey_id: string;
     ended_at: Date;
+    agent: string | null;
+    agent_basis: JourneyAlertAgentBasis | null;
+    agent_model: string | null;
   }>`
-    select stop_id, journey_id, ended_at from (
+    select stop_id, journey_id, ended_at, agent, agent_basis, agent_model from (
       select outcome.stop_id, outcome.journey_id, outcome.ended_at,
+        outcome.agent, outcome.agent_basis, outcome.agent_model,
         row_number() over (
           partition by outcome.stop_id
           order by outcome.ended_at ${direction}, outcome.journey_id ${direction}
@@ -1246,10 +1346,8 @@ export async function countSingleStopAgents(
         .onRef('journey.id', '=', 'outcome.journey_id'),
     )
     .select([
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
-      'journey.actor_model as model',
+      OUTCOME_AGENT.as('agent'),
+      OUTCOME_MODEL.as('model'),
       sql<boolean>`journey.inferred = 0 and journey.ambiguous = 0`.as('proven'),
       sql<string>`count(*)`.as('count'),
     ])
@@ -1262,8 +1360,8 @@ export async function countSingleStopAgents(
     .where('outcome.ended_at', '>=', input.from)
     .where('outcome.ended_at', '<', input.to)
     .groupBy([
-      sql`coalesce(journey.actor_harness, journey.actor_name)`,
-      'journey.actor_model',
+      OUTCOME_AGENT,
+      OUTCOME_MODEL,
       sql`journey.inferred = 0 and journey.ambiguous = 0`,
     ])
     .execute();
@@ -1291,10 +1389,8 @@ export async function countJobFinishedAgents(
         .onRef('journey.id', '=', 'outcome.journey_id'),
     )
     .select([
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
-      'journey.actor_model as model',
+      OUTCOME_AGENT.as('agent'),
+      OUTCOME_MODEL.as('model'),
       sql<string>`count(*)`.as('count'),
     ])
     .where('outcome.org_id', '=', input.orgId)
@@ -1307,10 +1403,7 @@ export async function countJobFinishedAgents(
     .where('outcome.result', '=', 'finished')
     .where('outcome.ended_at', '>=', input.from)
     .where('outcome.ended_at', '<', input.to)
-    .groupBy([
-      sql`coalesce(journey.actor_harness, journey.actor_name)`,
-      'journey.actor_model',
-    ])
+    .groupBy([OUTCOME_AGENT, OUTCOME_MODEL])
     .execute();
   return rows.map((row) => ({ ...row, count: Number(row.count) }));
 }
@@ -1334,10 +1427,8 @@ export async function countStoppedAgents(
     )
     .select([
       'outcome.stop_id',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
-      'journey.actor_model as model',
+      OUTCOME_AGENT.as('agent'),
+      OUTCOME_MODEL.as('model'),
       sql<boolean>`journey.inferred = 0 and journey.ambiguous = 0`.as('proven'),
       sql<string>`count(*)`.as('count'),
     ])
@@ -1351,8 +1442,8 @@ export async function countStoppedAgents(
     .where(inCurrent(input.window, 'outcome'))
     .groupBy([
       'outcome.stop_id',
-      sql`coalesce(journey.actor_harness, journey.actor_name)`,
-      'journey.actor_model',
+      OUTCOME_AGENT,
+      OUTCOME_MODEL,
       sql`journey.inferred = 0 and journey.ambiguous = 0`,
     ])
     .execute();
@@ -1422,9 +1513,8 @@ export function listStopJourneys(
     .select([
       'outcome.journey_id',
       'outcome.ended_at',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
+      OUTCOME_AGENT.as('agent'),
+      'outcome.agent_basis',
       sql<boolean>`journey.id is not null`.as('stored'),
     ])
     .where('outcome.org_id', '=', input.orgId)
@@ -1472,10 +1562,8 @@ export async function countJobAgents(
       'outcome.workflow_id',
       'outcome.result',
       'outcome.stop_id',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
-      'journey.actor_model as model',
+      OUTCOME_AGENT.as('agent'),
+      OUTCOME_MODEL.as('model'),
       sql<boolean>`journey.inferred = 0 and journey.ambiguous = 0`.as('proven'),
       sql<string>`count(*)`.as('count'),
     ])
@@ -1490,8 +1578,8 @@ export async function countJobAgents(
       'outcome.workflow_id',
       'outcome.result',
       'outcome.stop_id',
-      sql`coalesce(journey.actor_harness, journey.actor_name)`,
-      'journey.actor_model',
+      OUTCOME_AGENT,
+      OUTCOME_MODEL,
       sql`journey.inferred = 0 and journey.ambiguous = 0`,
     ])
     .execute();
@@ -1528,8 +1616,9 @@ export function listStopVersions(
 
 /**
  * Per stop, the agent of the journey that raised its first alert
- * (`first_journey_id`), as stored; a stop whose first journey the linker has
- * since replaced has no row.
+ * (`first_journey_id`), as its outcome in the stop's job, or outside every
+ * job, names it; a stop whose first journey the linker has since replaced
+ * has no row.
  */
 export function listStopFirstJourneyAgents(
   executor: DatabaseExecutor,
@@ -1544,12 +1633,20 @@ export function listStopFirstJourneyAgents(
         .on('journey.workspace_id', '=', input.workspaceId)
         .onRef('journey.id', '=', 'stop.first_journey_id'),
     )
+    .leftJoin('journey_alert_outcomes as outcome', (join) =>
+      join
+        .on('outcome.org_id', '=', input.orgId)
+        .on('outcome.workspace_id', '=', input.workspaceId)
+        .onRef('outcome.journey_id', '=', 'stop.first_journey_id')
+        .on(
+          sql<boolean>`outcome.workflow_id is not distinct from stop.workflow_id`,
+        ),
+    )
     .select([
       'stop.id as stop_id',
       'stop.first_journey_id as journey_id',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
+      OUTCOME_AGENT.as('agent'),
+      'outcome.agent_basis',
       sql<boolean>`journey.id is not null`.as('stored'),
     ])
     .where('stop.org_id', '=', input.orgId)
@@ -1581,10 +1678,8 @@ export function listEarliestStopJourneys(
     .select([
       'outcome.stop_id',
       'outcome.journey_id',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
-      sql<string | null>`journey.actor_model`.as('model'),
+      OUTCOME_AGENT.as('agent'),
+      OUTCOME_MODEL.as('model'),
       'outcome.ended_at',
       sql<boolean>`journey.id is not null`.as('stored'),
     ])
@@ -1832,9 +1927,7 @@ export function listLatestStopJourneys(
       'outcome.stop_id',
       'outcome.journey_id',
       'outcome.ended_at',
-      sql<
-        string | null
-      >`coalesce(journey.actor_harness, journey.actor_name)`.as('agent'),
+      OUTCOME_AGENT.as('agent'),
       sql<boolean>`journey.id is not null`.as('stored'),
     ])
     .where('outcome.org_id', '=', input.orgId)

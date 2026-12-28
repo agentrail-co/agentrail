@@ -5,6 +5,7 @@ import {
   journeyAlertStopTableResponseSchema,
   attributeValueSchemas,
   type BrandVaultResponse,
+  type JourneyStepPage,
   type SimulationAnalyticsReport,
   type SimulationRunSummaryResponse,
 } from '@agentrail/contracts';
@@ -200,6 +201,19 @@ it('serves every sample read to an active person without tenant membership', asy
         items: [expect.anything()],
         total: 3,
       });
+      // Fails if someone gives a proven sample step no link to the one before:
+      // the page then says it may be someone else's.
+      const sampleSteps = await read<JourneyStepPage>(
+        `journeys/${ids.journey}/inspection/steps?limit=5`,
+      );
+      expect(
+        sampleSteps.items.slice(1).map(({ context }) => {
+          const link = sampleSteps.links.find(
+            ({ id }) => id === context.viaLinkId,
+          );
+          return [link?.from, link?.to];
+        }),
+      ).toEqual(sampleSteps.edges.map(({ from, to }) => [from, to]));
       expect(await read('recommendations?status=open')).toMatchObject({
         items: [{ id: ids.recommendation, status: 'open' }],
       });

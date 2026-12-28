@@ -140,6 +140,13 @@ export function registerOrganizationSwitch(
         provider.emit('grant.revoked', ctx, refreshToken.grantId);
         throw new errors.InvalidGrant('refresh token already used');
       }
+      // A switch changes the organization, never the server the person
+      // approved.
+      if (refreshToken.resource !== resource) {
+        throw new errors.InvalidTarget(
+          'this sign-in was not approved for that resource',
+        );
+      }
 
       // Only a sign-in a person approved may switch, never one a switch made:
       // otherwise A to B and back to A would start a second sign-in in A that

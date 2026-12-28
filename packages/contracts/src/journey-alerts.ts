@@ -61,7 +61,7 @@ export const JOURNEY_ALERT_REPLAY_STATES = [
   'explained',
   'not_reproduced',
 ] as const;
-/** Why no replay runs: no job covers the stop, the agent cannot run in simulations, or the journey recorded no model. */
+/** Why no replay runs: no job covers the stop, the agent cannot run in simulations or nobody is named for it, or the journey recorded no model. */
 export const JOURNEY_ALERT_REPLAY_REASONS = [
   'no_job',
   'agent_not_runnable',

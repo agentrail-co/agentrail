@@ -54,19 +54,19 @@ declare module 'fastify' {
   }
 
   interface FastifyInstance {
-    requireAuthToken: preHandlerAsyncHookHandler;
-    requireActiveIdentity: preHandlerAsyncHookHandler;
-    requireHumanSession: preHandlerAsyncHookHandler;
-    requireOrganizationMember: preHandlerAsyncHookHandler;
-    requireOrganizationAdmin: preHandlerAsyncHookHandler;
-    requireConnectedApp: preHandlerAsyncHookHandler;
+    requireAuthToken: OmitThisParameter<preHandlerAsyncHookHandler>;
+    requireActiveIdentity: OmitThisParameter<preHandlerAsyncHookHandler>;
+    requireHumanSession: OmitThisParameter<preHandlerAsyncHookHandler>;
+    requireOrganizationMember: OmitThisParameter<preHandlerAsyncHookHandler>;
+    requireOrganizationAdmin: OmitThisParameter<preHandlerAsyncHookHandler>;
+    requireConnectedApp: OmitThisParameter<preHandlerAsyncHookHandler>;
     /**
      * The Customer API's only way in: a live workspace API key, with the
      * permission named when the route needs one.
      */
     requireApiKey: (
       permission?: ApiKeyPermission,
-    ) => preHandlerAsyncHookHandler;
+    ) => OmitThisParameter<preHandlerAsyncHookHandler>;
   }
 }
 

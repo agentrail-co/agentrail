@@ -59,3 +59,40 @@ export function provenMembersOf(
       .filter((member) => proven.get(member) === true),
   );
 }
+
+/**
+ * A stored journey's members in groups its proofs alone hold together, each
+ * in the journey's order, the groups by their first member. Only an `active`
+ * link joins its two events: a `directional` one orders them, a `downgraded`
+ * one failed a bound, and a link can reach an event of another journey. The
+ * anchor's group is `provenMembersOf`'s: an engine infers a link only between
+ * two groups nothing joined yet, so no path between two members of one group
+ * leaves it.
+ */
+export function provenGroupsOf(
+  journey: Pick<Journey, 'events'>,
+  links: readonly Pick<Link, 'rule' | 'status' | 'from' | 'to'>[],
+): string[][] {
+  const joined = new Map<string, string[]>(
+    journey.events.map((member) => [member.eventId, []]),
+  );
+  for (const { rule, status, from, to } of links) {
+    if (rule === 'inferred' || status !== 'active') continue;
+    const [fromFirst, toFirst] = [joined.get(from), joined.get(to)];
+    if (fromFirst === undefined || toFirst === undefined) continue;
+    fromFirst.push(to);
+    toFirst.push(from);
+  }
+  const groupOf = new Map<string, string[]>();
+  for (const { eventId } of journey.events) {
+    const group = groupOf.get(eventId) ?? [];
+    const reached = groupOf.has(eventId) ? [] : [eventId];
+    for (const at of reached) {
+      if (groupOf.has(at)) continue;
+      groupOf.set(at, group);
+      reached.push(...(joined.get(at) ?? []));
+    }
+    group.push(eventId);
+  }
+  return [...new Set(groupOf.values())];
+}

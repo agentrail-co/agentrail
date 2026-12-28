@@ -32,6 +32,7 @@ import {
   userCodeInputPage,
 } from './pages.js';
 import { createFetchBudget } from './fetch-budget.js';
+import { createKeySetFetch } from './key-set-fetch.js';
 import { sha256, storageAdapter } from './storage.js';
 
 /**
@@ -83,10 +84,27 @@ export interface ConnectedAppAuthServerConfig {
   readonly now: () => Date;
 }
 
+/**
+ * The one MCP server a sign-in is for: `fallback` when it names none. A host
+ * may send the same one twice. Two different ones are refused: the approval
+ * page shows one, and the grant covers one.
+ */
 function resourceOf(value: unknown, fallback: string): string {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
-  return fallback;
+  const named = new Set([value ?? []].flat());
+  const [resource = fallback] = named;
+  if (named.size > 1 || typeof resource !== 'string') {
+    throw new errors.InvalidTarget('only one resource may be requested');
+  }
+  return resource;
+}
+
+/** Where the browser goes back to, as the approval page shows it. */
+function returnAddressOf(redirectUri: string): string {
+  const { protocol, host } = new URL(redirectUri);
+  if (protocol === 'https:' || protocol === 'http:') return host;
+  // An app's own scheme opens the app, whatever host it writes after it, so
+  // the scheme is the part that says where the browser goes.
+  return host === '' ? protocol : `${protocol}//${host}`;
 }
 
 /** The library would fetch a client's metadata document unprotected. */
@@ -157,8 +175,9 @@ export function createConnectedAppAuthServer(
       // other host is refused.
       application_type: 'native',
     },
-    // A self-registered client may use the browser sign-in and refresh only;
-    // the organization switch is the CLI's alone, whoever describes it.
+    // A self-registered client may use the browser sign-in and refresh only,
+    // and sends any keys it signs with in its registration; the organization
+    // switch is the CLI's alone, whoever describes it.
     extraClientMetadata: {
       properties: ['agentrail_grant_policy'],
       validator(ctx, key, value, metadata) {
@@ -173,6 +192,17 @@ export function createConnectedAppAuthServer(
         if (grants.includes(TOKEN_EXCHANGE_GRANT)) {
           throw new errors.InvalidClientMetadata(
             'the token exchange grant is not available to this client',
+          );
+        }
+        // Nothing ties an address a registration names to whoever sent it. A
+        // metadata document's is checked in `allowClient`.
+        if (
+          metadata.token_endpoint_auth_method === 'private_key_jwt' &&
+          metadata.jwks_uri !== undefined &&
+          URL.parse(metadata.client_id)?.protocol !== 'https:'
+        ) {
+          throw new errors.InvalidClientMetadata(
+            'a registered client may not name a jwks_uri; send its keys as jwks',
           );
         }
         const registering = ctx?.oidc.route === 'registration';
@@ -208,12 +238,16 @@ export function createConnectedAppAuthServer(
     routes: { ...SIGN_IN_ROUTES },
     scopes: [MCP_SCOPE, 'offline_access'],
     pkce: { required: () => true },
+    fetch: createKeySetFetch({ now: () => config.now().getTime() }),
+    // A sector address is for pairwise subjects, which this server never
+    // issues, so none is fetched.
+    sectorIdentifierUriValidate: () => false,
     features: {
       devInteractions: { enabled: false },
       deviceFlow: {
         enabled: true,
         userCodeInputSource: userCodeInputPage,
-        userCodeConfirmSource: userCodeConfirmPage,
+        userCodeConfirmSource: userCodeConfirmPage(config.cliClientId),
         successSource: successPage,
       },
       registration: {
@@ -234,15 +268,35 @@ export function createConnectedAppAuthServer(
             fetchBudget.allow(url.host)
           );
         },
+        // An app that signs its token requests publishes its keys beside its
+        // document. Checked here, once the library has settled how the client
+        // authenticates: the metadata validator runs before that.
+        allowClient: (_ctx, client) =>
+          client.clientAuthMethod !== 'private_key_jwt' ||
+          client.jwksUri === undefined ||
+          URL.parse(client.jwksUri)?.origin === new URL(client.clientId).origin,
       },
       resourceIndicators: {
         enabled: true,
         // WorkOS's behaviour today: the full server is the default resource.
         defaultResource: () => config.resource,
         useGrantedResource: () => true,
-        getResourceServerInfo: (_ctx, resourceIndicator) => {
+        getResourceServerInfo: (ctx, resourceIndicator) => {
           if (!resources.has(resourceIndicator)) {
             throw new errors.InvalidTarget();
+          }
+          if (ctx.oidc.route === 'token') {
+            // Only the server the person approved, whatever else the code or
+            // refresh token names.
+            const approved =
+              ctx.oidc.entities.Grant?.getResourceScope(resourceIndicator);
+            if (approved !== MCP_SCOPE) {
+              throw new errors.InvalidTarget(
+                'this sign-in was not approved for that resource',
+              );
+            }
+          } else {
+            resourceOf(ctx.oidc.params?.resource, config.resource);
           }
           return resourceServerInfo(resourceIndicator);
         },
@@ -419,7 +473,7 @@ export function createConnectedAppAuthServer(
         clientId,
         clientName: client?.clientName,
         returnHost:
-          redirectUri === undefined ? null : new URL(redirectUri).host,
+          redirectUri === undefined ? null : returnAddressOf(redirectUri),
         resource: resource === config.readOnlyResource ? 'read_only' : 'full',
         device,
         expiresAt: new Date(interaction.exp * 1_000),

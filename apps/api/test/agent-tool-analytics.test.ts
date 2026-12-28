@@ -486,6 +486,21 @@ describe('Who called', () => {
     ).toBe('scanner');
   });
 
+  // Fails if these tabs read the crawler rule without its exemption: a client
+  // whose own name says it acts for someone would be linked as an agent and
+  // hidden here as a scanner. Fails too if Meta's bare string, which its
+  // assistant sends, goes back on the crawler list.
+  it.each([
+    'Mozilla/5.0 (compatible; ExampleAgent/2.1; +https://example.com/agent)',
+    'meta-webindexer/1.1',
+  ])('classes what may act for someone as an agent: %s', (userAgent) => {
+    for (const surface of ['mcp', 'cli'] as const)
+      expect(classifyClient(null, userAgent, surface)).toEqual({
+        clientClass: 'agent',
+        harness: null,
+      });
+  });
+
   // Fails if someone reads isbot on WebMCP rows again: agents drive
   // headless browsers, which isbot calls crawlers, so every WebMCP run an
   // agent made through Playwright would be hidden as a scanner's.

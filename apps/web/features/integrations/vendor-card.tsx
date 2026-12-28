@@ -5,15 +5,10 @@ import type {
   IntegrationConnectionList,
 } from '@agentrail/contracts';
 import { integrationsCopy as copy } from './copy';
+import { IntegrationLogo } from './integration-logo';
 import { IntegrationRow } from './integration-row';
 
 type Vendor = IntegrationConnectionList['vendors'][number];
-
-const logos: Record<Vendor['provider'], string> = {
-  github: '/integrations/github.svg',
-  slack: '/integrations/slack.svg',
-  linear: '/integrations/linear.svg',
-};
 
 // What an Admin can do on the card. A Member gets none of it, so the card
 // shows the same connection with no buttons.
@@ -39,15 +34,7 @@ export function VendorCard({
   return (
     <IntegrationRow
       id={vendor.provider}
-      icon={
-        <img
-          alt=""
-          src={logos[vendor.provider]}
-          width={24}
-          height={24}
-          className={vendor.provider === 'github' ? 'dark:invert' : undefined}
-        />
-      }
+      icon={<IntegrationLogo provider={vendor.provider} size={24} />}
       name={name}
       detail={connection?.accountName ?? copy.vendorHints[vendor.provider]}
       status={status}

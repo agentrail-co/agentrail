@@ -193,6 +193,92 @@ export async function findLatestRunId(
   return row?.id ?? null;
 }
 
+/**
+ * The workspace's remembered whole-window call cap and hold deadline, or null
+ * when none is stored and a run starts from the normal cap.
+ */
+export async function findWindowLimit(
+  executor: DatabaseExecutor,
+  scope: WorkspaceScope,
+): Promise<{ readonly maxCalls: number; readonly holdUntil: Date } | null> {
+  const row = await executor
+    .selectFrom('journey_linking_window_limits')
+    .select(['max_calls', 'hold_until'])
+    .where('org_id', '=', scope.orgId)
+    .where('workspace_id', '=', scope.workspaceId)
+    .executeTakeFirst();
+  return row === undefined
+    ? null
+    : { maxCalls: row.max_calls, holdUntil: row.hold_until };
+}
+
+/**
+ * Remembers a whole-window call cap and hold deadline after a refusal. Keeps
+ * the later hold deadline on conflict so a short refusal cannot cut a longer
+ * refusal's hold.
+ */
+export async function saveWindowLimit(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & {
+    readonly maxCalls: number;
+    readonly holdUntil: Date;
+  },
+): Promise<void> {
+  await executor
+    .insertInto('journey_linking_window_limits')
+    .values({
+      org_id: input.orgId,
+      workspace_id: input.workspaceId,
+      max_calls: input.maxCalls,
+      hold_until: input.holdUntil,
+    })
+    .onConflict((conflict) =>
+      conflict.columns(['org_id', 'workspace_id']).doUpdateSet({
+        max_calls: input.maxCalls,
+        hold_until: sql<Date>`greatest(journey_linking_window_limits.hold_until, excluded.hold_until)`,
+      }),
+    )
+    .execute();
+}
+
+/**
+ * Raises a remembered whole-window call cap after a full stored whole run,
+ * only if the stored row still holds the cap that run read. Leaves
+ * `hold_until` untouched so subsequent full runs double without waiting again.
+ */
+export async function raiseWindowLimit(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & {
+    readonly expectedMaxCalls: number;
+    readonly nextMaxCalls: number;
+  },
+): Promise<void> {
+  await executor
+    .updateTable('journey_linking_window_limits')
+    .set({ max_calls: input.nextMaxCalls })
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('max_calls', '=', input.expectedMaxCalls)
+    .execute();
+}
+
+/**
+ * Removes a workspace's remembered whole-window call cap only while the row
+ * still holds `expectedMaxCalls` (either reaching the normal cap or clearing
+ * the floor-sized row a call the linker refused by itself left behind).
+ */
+export async function deleteWindowLimit(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & { readonly expectedMaxCalls: number },
+): Promise<void> {
+  await executor
+    .deleteFrom('journey_linking_window_limits')
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('max_calls', '=', input.expectedMaxCalls)
+    .execute();
+}
+
 /** One page's rows: a bounded response however large the backlog. */
 export const READ_PAGE = 1_000;
 
@@ -489,21 +575,15 @@ export async function findOldestPendingReceivedAt(
   return row?.oldest ?? null;
 }
 
-/**
- * Open journeys (received at or after the cutoff) holding one of these join
- * keys, by their SHA-256, a page at a time: those a new event joins through
- * a proof.
- */
-export function findOpenJourneyIdsByKeyPage(
+/** Open journeys (received at or after the cutoff) beside each of these join keys they hold, by its SHA-256. */
+function openJourneysHoldingKeys(
   executor: DatabaseExecutor,
   input: WorkspaceScope & {
     readonly settledBefore: Date;
     readonly keySha256s: readonly string[];
-    readonly after: string | null;
-    readonly limit: number;
   },
 ) {
-  let query = executor
+  return executor
     .selectFrom('linked_journey_keys')
     .innerJoin('linked_journeys', (join) =>
       join
@@ -515,8 +595,6 @@ export function findOpenJourneyIdsByKeyPage(
         )
         .onRef('linked_journeys.id', '=', 'linked_journey_keys.journey_id'),
     )
-    .select('linked_journeys.id')
-    .distinct()
     .where('linked_journey_keys.org_id', '=', input.orgId)
     .where('linked_journey_keys.workspace_id', '=', input.workspaceId)
     .where(
@@ -525,6 +603,82 @@ export function findOpenJourneyIdsByKeyPage(
       sql<string>`any(${input.keySha256s}::text[])`,
     )
     .where('linked_journeys.last_received_at', '>=', input.settledBefore);
+}
+
+/** Of these join keys, by their SHA-256, those an open journey holds. */
+export function findKeysOfOpenJourneys(
+  executor: DatabaseExecutor,
+  input: Parameters<typeof openJourneysHoldingKeys>[1],
+) {
+  return readInChunks(input.keySha256s, IDS_PER_READ, (keySha256s) =>
+    openJourneysHoldingKeys(executor, { ...input, keySha256s })
+      .select('linked_journey_keys.key_sha256')
+      .distinct()
+      .execute(),
+  );
+}
+
+/** The open journeys holding each of these join keys, by its SHA-256, a row a key and journey. */
+export function findHoldersOfKeys(
+  executor: DatabaseExecutor,
+  input: Parameters<typeof openJourneysHoldingKeys>[1],
+) {
+  return readInChunks(input.keySha256s, IDS_PER_READ, (keySha256s) =>
+    openJourneysHoldingKeys(executor, { ...input, keySha256s })
+      .select([
+        'linked_journey_keys.key_sha256',
+        'linked_journey_keys.journey_id',
+        'linked_journeys.last_received_at',
+        'linked_journeys.events',
+      ])
+      .execute(),
+  );
+}
+
+/**
+ * The join keys more than one of these journeys holds, by their SHA-256, a
+ * row a key and journey. Read at once, for at most `IDS_PER_READ` journeys: a
+ * key held in two reads would look held once in each.
+ */
+export function findKeysHeldTogether(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & { readonly journeyIds: readonly string[] },
+) {
+  const held = executor
+    .selectFrom('linked_journey_keys')
+    .select((eb) => [
+      'journey_id',
+      'key_sha256',
+      eb.fn
+        .countAll()
+        .over((over) => over.partitionBy('key_sha256'))
+        .as('holders'),
+    ])
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('journey_id', '=', sql<string>`any(${input.journeyIds}::text[])`);
+  return executor
+    .selectFrom(held.as('held'))
+    .select(['journey_id', 'key_sha256'])
+    .where('holders', '>', 1)
+    .execute();
+}
+
+/**
+ * Open journeys (received at or after the cutoff) holding one of these join
+ * keys, by their SHA-256, a page at a time: those a new event joins through
+ * a proof.
+ */
+export function findOpenJourneyIdsByKeyPage(
+  executor: DatabaseExecutor,
+  input: Parameters<typeof openJourneysHoldingKeys>[1] & {
+    readonly after: string | null;
+    readonly limit: number;
+  },
+) {
+  let query = openJourneysHoldingKeys(executor, input)
+    .select('linked_journeys.id')
+    .distinct();
   if (input.after !== null)
     query = query.where('linked_journeys.id', '>', input.after);
   return query.orderBy('linked_journeys.id').limit(input.limit).execute();
@@ -538,7 +692,7 @@ export function findOpenJourneyIdsByKeyPage(
  * `linked_journeys_end_idx`, and each is compared as `double precision`, the
  * columns' own type, since a source's clock keeps fractions of a millisecond.
  */
-export function findOpenJourneyIdsNearPage(
+function openJourneysNear(
   executor: DatabaseExecutor,
   input: WorkspaceScope & {
     readonly settledBefore: Date;
@@ -551,7 +705,6 @@ export function findOpenJourneyIdsNearPage(
   const toMs = input.ranges.map((range) => range.toMs);
   let query = executor
     .selectFrom('linked_journeys')
-    .select('id')
     .where('org_id', '=', input.orgId)
     .where('workspace_id', '=', input.workspaceId)
     .where('last_received_at', '>=', input.settledBefore)
@@ -565,7 +718,29 @@ export function findOpenJourneyIdsNearPage(
       )`,
     );
   if (input.after !== null) query = query.where('id', '>', input.after);
-  return query.orderBy('id').limit(input.limit).execute();
+  return query.orderBy('id').limit(input.limit);
+}
+
+/** The ids of the open journeys near these ranges (`openJourneysNear`). */
+export function findOpenJourneyIdsNearPage(
+  ...args: Parameters<typeof openJourneysNear>
+) {
+  return openJourneysNear(...args)
+    .select('id')
+    .execute();
+}
+
+/**
+ * The open journeys near these ranges (`openJourneysNear`), with where each
+ * lies and how many events its row counts, so a run can say what each of
+ * several calls would reopen without a read a call.
+ */
+export function findOpenJourneysNearPage(
+  ...args: Parameters<typeof openJourneysNear>
+) {
+  return openJourneysNear(...args)
+    .select(['id', 'start_ms', 'end_ms', 'last_received_at', 'events'])
+    .execute();
 }
 
 /**

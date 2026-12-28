@@ -43,7 +43,14 @@ export function selectTelemetryWork(
     }
     work.push(group);
   }
-  return { work, admitted, oversized, spans };
+  return {
+    work,
+    admitted,
+    oversized,
+    spans,
+    /** Whether some of the work had no room, and waits for a later run. */
+    leftWork: work.length < groups.length,
+  };
 }
 
 /** Bounded evidence from the same repeatable-read snapshot as the entries. */

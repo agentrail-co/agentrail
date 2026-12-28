@@ -1693,6 +1693,7 @@ export const routes: FastifyPluginAsync<RoutesOptions> = async (
         readiness,
         agentJourneys,
         agentAccess,
+        connectedAppAuth: signIn?.server,
         notifications,
         customerJourneys,
         journeyIngest,

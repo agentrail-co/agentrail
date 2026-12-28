@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline/promises';
 import { Entry } from '@napi-rs/keyring';
 import type { CliSdk } from 'agentrail-cli-sdk';
 
+import { colorEnabled } from './color.js';
 import { environmentsFrom, type Environments } from './environments.js';
 import { CliError, EXIT } from './errors.js';
 import { instrument, withHeaders } from './instrumentation.js';
@@ -57,6 +58,10 @@ export interface Runtime {
   readonly stdout: Stream;
   readonly stderr: Stream;
   readonly stdinIsTTY: boolean;
+  /** `--quiet`: suppress progress and status lines on stderr. */
+  readonly quiet: boolean;
+  /** ANSI color is allowed: a terminal, without `--no-color` or `NO_COLOR`. */
+  readonly color: boolean;
   /** Puts the CLI's `x-agentrail-cli` header on requests to Agentrail (`instrumentation.ts`). */
   readonly fetch: typeof fetch;
   /** The CLI SDK: the agent running the CLI, and the command it ran. */
@@ -258,6 +263,8 @@ export function processRuntime(): Runtime {
       isTTY: isTerminal(process.stderr),
     },
     stdinIsTTY: isTerminal(process.stdin),
+    quiet: false,
+    color: colorEnabled(process.env, false, isTerminal(process.stdout)),
     fetch: withHeaders(globalThis.fetch, agentrail),
     agentrail,
     keychain: systemKeychain(),

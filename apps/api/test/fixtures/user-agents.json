@@ -70,6 +70,16 @@
     "source": "production 2026-11"
   },
   {
+    "userAgent": "meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+    "expected": ["meta-webindexer", "crawler", "1.1"],
+    "source": "https://developers.facebook.com/docs/sharing/webmasters/web-crawlers"
+  },
+  {
+    "userAgent": "meta-webindexer/1.1",
+    "expected": ["Meta fetch (indexer or assistant)", "library", null],
+    "source": "https://developers.facebook.com/docs/sharing/webmasters/web-crawlers"
+  },
+  {
     "userAgent": "meta-externalads/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
     "expected": ["meta-externalads", "crawler", "1.1"],
     "source": "https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers"

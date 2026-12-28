@@ -74,9 +74,11 @@ export function lineWords(kind: JourneyAlertLineKind, step: string): string {
 
 const REASONS: Record<NonNullable<JourneyAlertReplay['reason']>, string> = {
   no_job: 'No job covers this stop, so there is no replay.',
-  agent_not_runnable: "Agentrail can't run this agent in its test runs yet.",
+  // The API gives this one reason for an unnamed agent too.
+  agent_not_runnable:
+    "The agent that stopped here is unnamed, or Agentrail can't run it in its test runs yet.",
   model_not_recorded:
-    "Model not recorded: the journey that raised this alert didn't record its model.",
+    "Model not recorded: the journey that raised this alert didn't record which model the agent that stopped used.",
 };
 
 const FAILURE_KINDS = {
