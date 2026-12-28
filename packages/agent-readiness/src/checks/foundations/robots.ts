@@ -13,12 +13,15 @@ function robotsLine(raw: string): { name: string; value: string } | null {
   };
 }
 /**
- * The agent a User-agent value names: `*`, or its leading RFC 9309 product
- * token ("GPTBot/1.1" names gptbot). A value without one (360Spider) is '',
- * which matches no agent but still opens its own group.
+ * The agent a User-agent value names: `*`, or a whole RFC 9309 product token
+ * with an optional version ("GPTBot/1.1" names gptbot). Any other value
+ * (360Spider, GPTBot2) is '', which matches no agent but still opens its own
+ * group.
  */
 export function productToken(value: string): string {
-  return /^(?:\*(?!\S)|[a-z_-]+)/iu.exec(value)?.[0].toLowerCase() ?? '';
+  return (
+    /^(?:\*(?!\S)|[a-z_-]+(?=\/|$))/iu.exec(value)?.[0].toLowerCase() ?? ''
+  );
 }
 export function parseRobots(text: string) {
   const groups: { agents: string[]; rules: Rule[] }[] = [],

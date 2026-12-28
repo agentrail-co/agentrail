@@ -315,6 +315,17 @@ it('matches a robots group by its product token, without the version', () => {
   expect(robotsAllows(policy, 'GPTBot', '/')).toBe(false);
   expect(robotsAllows(policy, 'ChatGPT-User', '/')).toBe(true);
 });
+// Fails if a longer name is cut down to GPTBot, which would then skip the `*` rules.
+it.each(['GPTBot2', 'GPTBot2/1.0', 'GPTBot.beta', 'GPTBot 2'])(
+  'does not give GPTBot the group for user-agent "%s"',
+  (agent) => {
+    const text = `User-agent: *\nDisallow: /\nContent-Signal: search=no\n\nUser-agent: ${agent}\nAllow: /\nContent-Signal: search=yes`;
+    expect(robotsAllows(parseRobots(text), 'GPTBot', '/')).toBe(false);
+    expect(contentSignalsFor(text, 'GPTBot')).toEqual(
+      new Map([['search', 'no']]),
+    );
+  },
+);
 // Fails if a rule whose path the parser cannot use stops ending its group.
 it('ends a robots group at a rule whose path does not start with /', () => {
   const policy = parseRobots(
