@@ -47,6 +47,26 @@ class LinkCursor {
       this.offset++;
     return this.field.slice(start, this.offset);
   }
+  /** RFC 8288 B.3: an unquoted value runs to the next ";" or ",". */
+  bare(): string {
+    const start = this.offset;
+    let end = start;
+    while (!this.isDone() && this.peek() !== ';' && this.peek() !== ',') {
+      const character = this.field[this.offset++];
+      // Trailing whitespace is no part of the value.
+      if (character !== ' ' && character !== '\t') end = this.offset;
+    }
+    return this.field.slice(start, end);
+  }
+  /** Moves to the next link, past empty list elements (RFC 9110 5.6.1). */
+  hasNext(): boolean {
+    this.whitespace();
+    while (this.peek() === ',') {
+      this.offset++;
+      this.whitespace();
+    }
+    return !this.isDone();
+  }
   quoted(): string {
     this.consume('"');
     let value = '';
@@ -76,6 +96,8 @@ class LinkCursor {
       this.consume(';');
       this.whitespace();
       const name = this.token().toLowerCase();
+      // An empty parameter ("</a>; rel=next;") names nothing: skip it.
+      if (!name && [undefined, ';', ','].includes(this.peek())) continue;
       if (!name) throw new LinkFieldStop('link.invalid');
       this.whitespace();
       let value = '';
@@ -85,7 +107,7 @@ class LinkCursor {
         // A quoted value may be empty (crossorigin=""); a bare one may not.
         if (this.peek() === '"') value = this.quoted();
         else {
-          value = this.token();
+          value = this.bare();
           if (!value) throw new LinkFieldStop('link.invalid');
         }
       }
@@ -105,7 +127,7 @@ export function parseLinkFields(
   for (const field of fields) {
     const cursor = new LinkCursor(field);
     try {
-      while (!cursor.isDone()) {
+      while (cursor.hasNext()) {
         const target = cursor.target(),
           parameters = cursor.parameters();
         if (!cursor.isDone()) cursor.consume(',');

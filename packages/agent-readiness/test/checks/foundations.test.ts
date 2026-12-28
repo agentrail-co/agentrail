@@ -8,7 +8,10 @@ import { parseLinkFields } from '../../src/checks/foundations/links.js';
 import { parseSitemap } from '../../src/checks/foundations/sitemap.js';
 import { llmsIndexFor } from '../../src/checks/foundations/llms.js';
 import { soft404Similarity } from '../../src/checks/foundations/http.js';
+import { scoreScan } from '../../src/index.js';
+import { noLookups } from '../support/lookups.js';
 import { readFixture } from '../support/read-fixture.js';
+import { siteFacts } from '../support/site-facts.js';
 const pageChecks = [
   'foundation.http',
   'foundation.navigation',
@@ -639,4 +642,100 @@ it('keeps reading a Link field past a target that does not parse', () => {
   );
   expect(parsed.complete).toBe(false);
   expect(parsed.links.map((l) => l.url)).toEqual(['https://example.com/b']);
+});
+/**
+ * Fails if someone reads an unquoted parameter value as a token again: the
+ * "/" in a media type stopped the field and every link in it was lost.
+ */
+it('reads an unquoted media type and the link after it', () => {
+  const parsed = parseLinkFields(
+    [
+      '</openapi.json>; rel=service-desc; type=application/json, </docs>; rel=service-doc',
+    ],
+    'https://example.com/',
+  );
+  expect(parsed.complete).toBe(true);
+  expect(
+    parsed.links.map((l) => ({
+      url: l.url,
+      rel: l.relations,
+      type: l.parameters.find((p) => p.name === 'type')?.value,
+    })),
+  ).toEqual([
+    {
+      url: 'https://example.com/openapi.json',
+      rel: ['service-desc'],
+      type: 'application/json',
+    },
+    { url: 'https://example.com/docs', rel: ['service-doc'], type: undefined },
+  ]);
+});
+/** Fails if someone stops a field at a trailing ";" or an empty list element. */
+it('reads past a trailing ";", a trailing "," and empty list elements', () => {
+  const parsed = parseLinkFields(
+    [
+      '</a>; rel=next;',
+      '</b>; rel=help, ',
+      ' , </c>; rel=up, , </d>; rel=last',
+    ],
+    'https://example.com/',
+  );
+  expect(parsed.complete).toBe(true);
+  expect(parsed.links.map((l) => [l.url, l.relations])).toEqual([
+    ['https://example.com/a', ['next']],
+    ['https://example.com/b', ['help']],
+    ['https://example.com/c', ['up']],
+    ['https://example.com/d', ['last']],
+  ]);
+  expect(parsed.links[0]?.parameters).toEqual([{ name: 'rel', value: 'next' }]);
+});
+it.each(['rel=next', '<unclosed; rel=next', '</a>; title="unclosed'])(
+  'keeps the Link field %s incomplete',
+  (field) => {
+    expect(parseLinkFields([field], 'https://example.com/')).toEqual({
+      links: [],
+      complete: false,
+    });
+  },
+);
+/**
+ * Fails if the entry page's Link header with an unquoted type is dropped:
+ * the site sends an agent relation and the check said it sends none.
+ */
+it('credits an entry page Link header with an unquoted type', () => {
+  const base = readFixture('foundations/complete');
+  const bundle = {
+    ...base,
+    observations: base.observations.map((o) =>
+      o.requestedUrl === 'https://example.com/'
+        ? {
+            ...o,
+            response: {
+              ...o.response,
+              headers: [
+                ...o.response.headers,
+                {
+                  name: 'link',
+                  value:
+                    '</openapi.json>; rel=service-desc; type=application/json',
+                },
+              ],
+            },
+          }
+        : o,
+    ),
+  };
+  const result = scoreScan({
+    bundle,
+    siteFacts: siteFacts(),
+    checkAnswers: null,
+    lookups: noLookups(),
+  });
+  expect(
+    result.checks.find((check) => check.id === 'link-headers-discovery'),
+  ).toMatchObject({
+    status: 'passed',
+    reasonCode: 'link_headers.present',
+    details: { relations: 'service-desc' },
+  });
 });
