@@ -16,6 +16,7 @@ import { usePlatformModifier } from '../../features/command-search/use-platform-
 import { homeCopy } from '../../features/home/copy';
 import { askSuggestions, quickActions } from '../../features/home/model';
 import { integrationsCopy } from '../../features/integrations/copy';
+import { IntegrationLogo } from '../../features/integrations/integration-logo';
 import { onboardingCopy } from '../../features/onboarding/copy';
 import { settingsCopy } from '../../features/settings/copy';
 import {
@@ -27,12 +28,6 @@ import { accountInitial } from './sidebar-chrome';
 import { SidebarSearch } from './sidebar-icons';
 
 type Scene = 'home' | 'to-integrations' | 'integrations';
-
-const logos: Record<IntegrationProvider, string> = {
-  github: '/integrations/github.svg',
-  slack: '/integrations/slack.svg',
-  linear: '/integrations/linear.svg',
-};
 
 const tools: {
   provider: IntegrationProvider;
@@ -591,15 +586,7 @@ function VendorRow({
   return (
     <div className="flex min-h-[72px] w-full items-center gap-3 rounded-md border border-[var(--color-border-button)] bg-[var(--color-bg-canvas)] px-[15px] py-[15px]">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-[var(--color-bg-subtle)]">
-        {/* Same static vendor marks as the Integrations cards. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          alt=""
-          src={logos[provider]}
-          width={24}
-          height={24}
-          className={provider === 'github' ? 'dark:invert' : undefined}
-        />
+        <IntegrationLogo provider={provider} size={24} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">

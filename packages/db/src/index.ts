@@ -81,6 +81,7 @@ export type {
   InvitationStatus,
   JourneyActorBasis,
   JourneyActorKind,
+  JourneyAlertAgentBasis,
   JourneyAlertEntrySurface,
   JourneyAlertOutcomeKind,
   JourneyAlertReplayReason,

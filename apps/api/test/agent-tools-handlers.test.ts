@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { OrganizationAccessContext } from '../src/access/access-context-service.js';
 import {
@@ -669,6 +669,47 @@ describe('journeys and alerts tool handlers', () => {
       method: 'steps',
       args: [context, { workspaceId, journeyId: 'j-1' }, { limit: 50 }],
     });
+  });
+
+  // Fails if someone stops asking for the attribution (its counts would go), says
+  // the actor took every step or was signed in when only a guess says so, or
+  // puts a name in the text line: whoever made the calls chose it.
+  it('says which steps the actor of journeys_get rests on, with no name', async () => {
+    const other = { name: 'Codex', steps: 2 };
+    const inspect = vi.fn(
+      (_context: unknown, _params: unknown, asked: unknown) =>
+        Promise.resolve({
+          journey: { id: 'j-1', actor: { kind: 'agent' }, steps: 26 },
+          ...((asked as { attribution?: boolean } | undefined)?.attribution
+            ? {
+                attribution: {
+                  steps: 5,
+                  otherAgents: [
+                    { ...other, basis: 'declared' },
+                    { ...other, basis: 'verified' },
+                    { ...other, name: 'Cursor', basis: 'declared' },
+                  ],
+                  signedIn: 'inferred',
+                },
+              }
+            : {}),
+        }),
+    );
+    const handlers = createToolHandlers({
+      journeys: { inspect },
+    } as unknown as AgentToolServices);
+
+    const read = await handlers.journeys_get?.(context, {
+      workspaceId,
+      journeyId: 'j-1',
+    });
+
+    expect(read?.kind === 'result' ? read.summary : '').toContain(
+      'Journey j-1 (agent, 26 steps). Its actor is read from 5 of them. Unproven steps name 2 agents: see attribution.otherAgents. Only unproven steps were signed in.',
+    );
+    expect(read?.kind === 'result' ? read.summary : '').not.toMatch(
+      /Codex|Cursor/,
+    );
   });
 
   it('requests table view for alerts_list and alerts_get_stop and maps NotFoundError on stop reads', async () => {

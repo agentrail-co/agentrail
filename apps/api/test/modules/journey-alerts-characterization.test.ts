@@ -205,6 +205,7 @@ describe('characterization: a late production attempt correction', () => {
         result: 'stopped',
         stopKey: 'after:confirm_order',
         answer: 'unknown',
+        decidedBy: 'confirm',
       },
     ],
   };
@@ -238,6 +239,7 @@ describe('characterization: a late production attempt correction', () => {
           workflowId: 'wf_checkout',
           workflowVersionId: 'wfv_checkout',
           result: 'finished',
+          decidedBy: 'confirm',
         },
       ],
     });
@@ -322,6 +324,7 @@ describe('characterization: client names, verified tokens and probes', () => {
                   workflowId: checkout.workflowId,
                   workflowVersionId: checkout.workflowVersionId,
                   result: 'finished',
+                  decidedBy: 'start',
                 },
               ],
             },

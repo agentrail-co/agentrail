@@ -5,7 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import { journeyKeys } from '../../api/journeys/keys';
-import type { JourneyStepPage } from '@agentrail/contracts';
+import {
+  JOURNEY_ATTRIBUTION_HEADER,
+  type JourneyInspection,
+  type JourneyStepPage,
+} from '@agentrail/contracts';
 import { TooltipProvider } from '@agentrail/ui/components/tooltip';
 import JourneyPage from '../../app/(product)/journeys/[journeyId]/page';
 import { ApiError } from '../../api/errors';
@@ -47,8 +51,15 @@ const router = {
 let search = '';
 // Never answers by default: the path the page asks for is all most tests read.
 let answer: (path: string) => unknown = () => new Promise(() => undefined);
-async function api<T>(path: string, schema: z.ZodType<T>) {
+// What the API was asked with each path, header by header.
+const headersOf = new Map<string, Readonly<Record<string, string>>>();
+async function api<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options?: { headers?: Readonly<Record<string, string>> },
+) {
   requests.push(path);
+  headersOf.set(path, options?.headers ?? {});
   return schema.parse(await answer(path));
 }
 
@@ -73,6 +84,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   requests.length = 0;
+  headersOf.clear();
   landed = undefined;
   answer = () => new Promise(() => undefined);
   search = '';
@@ -404,6 +416,168 @@ it('puts Refresh in the top bar and asks for no workflow attempts', async () => 
     await Promise.resolve();
   });
   await settle(() => expect(factsReads()).toHaveLength(2));
+});
+
+const FIVE_OF_TWENTY_SIX = 'on 5 of 26 steps';
+const other = (name: string, steps: number, basis = 'declared' as const) => ({
+  name,
+  basis,
+  steps,
+});
+type Attributed = {
+  /** Who walked it where nothing names them; Claude Code otherwise. */
+  unnamed?: 'person' | 'unknown';
+  signedIn?: boolean;
+  attribution?: JourneyInspection['attribution'];
+};
+
+// The heading and the map's line of a 26-step journey, as the API answers a
+// page that asks who took its steps, or an API from before it could say.
+async function headingOf({ unnamed, signedIn, attribution }: Attributed) {
+  const journey = inspectionFixture(26);
+  answer = (path) =>
+    path.endsWith('/inspection')
+      ? {
+          ...facts,
+          journey: {
+            ...journey.journey,
+            actor: {
+              ...journey.journey.actor,
+              ...(unnamed === undefined
+                ? {}
+                : {
+                    kind: unnamed,
+                    name: null,
+                    basis: unnamed === 'person' ? 'verified' : null,
+                  }),
+              signedIn: signedIn ?? false,
+            },
+          },
+          visualization: {
+            ...facts.visualization,
+            endedAt: journey.visualization.endedAt,
+          },
+          ...(attribution !== undefined &&
+          headersOf.get(path)?.[JOURNEY_ATTRIBUTION_HEADER] === 'true'
+            ? { attribution }
+            : {}),
+        }
+      : onePage(journey);
+  const container = await open('journey:short');
+  await settle(() => expect(container.textContent).toContain('GET /page-1'));
+  return {
+    heading: container.querySelector('[data-tour="actor"]')?.textContent ?? '',
+    trace: container.querySelector('[role="treeitem"]')?.textContent ?? '',
+  };
+}
+
+// Fails if someone puts the journey's name over steps only a guess joined (in
+// the heading, the trace's first row or the map's), stops asking the API whose they are,
+// calls the journey's own name another agent, or says "also" beside no name.
+it.each([
+  [
+    'another agent',
+    { attribution: { steps: 5, otherAgents: [other('Codex', 3)] } },
+    'Also seen on unproven steps: Codex, on 3 steps',
+  ],
+  [
+    'its own name again, and one name known two ways',
+    {
+      attribution: {
+        steps: 5,
+        otherAgents: [
+          other('Codex', 1),
+          other('Claude Code', 4),
+          { ...other('Codex', 2), basis: 'verified' as const },
+        ],
+      },
+    },
+    'Also seen on unproven steps: Claude Code again, on 4 steps; Codex, on 3 steps',
+  ],
+  [
+    'more agents than one line holds',
+    {
+      attribution: {
+        steps: 5,
+        otherAgents: ['A', 'B', 'C', 'D', 'E'].map((name) => other(name, 1)),
+      },
+    },
+    'A, on 1 step; B, on 1 step; C, on 1 step; and 2 more agents',
+  ],
+])(
+  'says how many steps the name covers, and who else was seen: %s',
+  async (_, { attribution }, seen) => {
+    const { heading, trace } = await headingOf({
+      attribution: { ...attribution, signedIn: null },
+    });
+    expect(heading).toContain(FIVE_OF_TWENTY_SIX);
+    expect(heading).toContain(seen);
+    expect(trace).toContain(FIVE_OF_TWENTY_SIX);
+    search = 'view=map';
+    const page = await open('journey:short');
+    const map = () =>
+      page.querySelector(`section[aria-label="${mapCopy.title}"] header`);
+    await settle(() => expect(map()).not.toBeNull());
+    expect(map()?.textContent).toContain(FIVE_OF_TWENTY_SIX);
+  },
+);
+
+// Fails if someone counts steps only under a name: a person is never named, and
+// the account used on five steps says nothing of the guessed ones.
+it('says how many steps a person covers', async () => {
+  const { heading, trace } = await headingOf({
+    unnamed: 'person',
+    signedIn: true,
+    attribution: {
+      steps: 5,
+      otherAgents: [other('Codex', 3)],
+      signedIn: 'proven',
+    },
+  });
+  expect(heading).toContain(journeysCopy.actor('person'));
+  expect(heading).toContain(FIVE_OF_TWENTY_SIX);
+  expect(heading).toContain('Also seen on unproven steps: Codex, on 3 steps');
+  expect(trace).toContain(FIVE_OF_TWENTY_SIX);
+});
+
+it('names who was seen on the unproven steps of a journey with no name', async () => {
+  const { heading } = await headingOf({
+    unnamed: 'unknown',
+    attribution: {
+      steps: 5,
+      otherAgents: [other('Codex', 3)],
+      signedIn: null,
+    },
+  });
+  expect(heading).toContain('Seen on unproven steps: Codex, on 3 steps');
+  expect(heading).not.toContain('Also');
+  expect(heading).not.toContain(FIVE_OF_TWENTY_SIX);
+});
+
+// Fails if someone shows a sign-in only a guess brought in as the journey's
+// own, or doubts one that a proven step made.
+it('says possibly signed in only where no proven step was', async () => {
+  const guessed = await headingOf({
+    signedIn: true,
+    attribution: { steps: 5, otherAgents: [], signedIn: 'inferred' },
+  });
+  expect(guessed.heading).toContain(journeysCopy.maybeSignedIn);
+  expect(guessed.heading).not.toContain(journeysCopy.signedIn);
+  const proven = await headingOf({
+    signedIn: true,
+    attribution: { steps: 5, otherAgents: [], signedIn: 'proven' },
+  });
+  expect(proven.heading).toContain(journeysCopy.signedIn);
+  expect(proven.heading).not.toContain(journeysCopy.maybeSignedIn);
+});
+
+// Fails if someone needs the attribution to draw the page: an API deployed
+// before it sends none, and the heading reads as it did.
+it('opens a journey whose API sends no attribution', async () => {
+  const { heading } = await headingOf({ signedIn: true });
+  expect(heading).toContain('Claude Code');
+  expect(heading).toContain(journeysCopy.signedIn);
+  expect(heading).not.toMatch(/ of 26|inferred/);
 });
 
 // Opens the third step from the Map tab, as a reader would: the third visit,

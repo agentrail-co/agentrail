@@ -39,8 +39,9 @@ const JOURNEY_LINKING_STALL_MS = 2 * 60 * 60_000;
  * with ingest arrivals. Saved continuations remain separate.
  *
  * A workspace whose work has waited `JOURNEY_LINKING_STALL_MS`, with no run
- * stored in that time, is restarted as well, with a continuation from the
- * normal size. A fresh call in a quiet workspace gets the ordinary arrival
+ * stored in that time, is restarted as well, with a continuation that starts
+ * from the workspace's remembered size (or the normal size when none is
+ * saved). A fresh call in a quiet workspace gets the ordinary arrival
  * wake. A restart bypasses arrival admission and shares the workspace
  * concurrency limit. Its event id names the workspace and stall window,
  * so repeated sweeps and retries enqueue at most one restart per window.

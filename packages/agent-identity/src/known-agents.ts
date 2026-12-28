@@ -50,6 +50,11 @@ export interface KnownAgent {
    * product, its version the word after them (`github cli`).
    */
   readonly userAgent: readonly string[];
+  /**
+   * User agents that are its own only whole, without case, and are read
+   * before any token in them: one whose token names another entry.
+   */
+  readonly wholeUserAgent: readonly string[];
   /** Its MCP `clientInfo` names, matched whole and without case. */
   readonly clients: readonly string[];
   /** Its OAuth client metadata URLs: an HTTPS host and the path its ids begin with. */
@@ -67,13 +72,17 @@ const entry = (
   type: AgentType,
   operator: string | null,
   names: Partial<
-    Pick<KnownAgent, 'userAgent' | 'clients' | 'clientIds' | 'browserApp'>
+    Pick<
+      KnownAgent,
+      'userAgent' | 'wholeUserAgent' | 'clients' | 'clientIds' | 'browserApp'
+    >
   >,
 ): KnownAgent => ({
   name,
   type,
   operator,
   userAgent: names.userAgent ?? [],
+  wholeUserAgent: names.wholeUserAgent ?? [],
   clients: names.clients ?? [],
   clientIds: names.clientIds ?? [],
   browserApp: names.browserApp ?? false,
@@ -486,6 +495,16 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    */
   entry('meta-webindexer', 'crawler', 'Meta', {
     userAgent: ['meta-webindexer'],
+  }),
+  /*
+   * The same token sent alone, with no contact page and no browser around it.
+   * The page above gives this string for the indexer too, and Meta's
+   * assistant fetches a page for a person under it (our own test, 2026-12).
+   * So it says whose program asked and not which, as a library's name says
+   * nothing of who ran it, and is typed as one.
+   */
+  entry('Meta fetch (indexer or assistant)', 'library', null, {
+    wholeUserAgent: ['meta-webindexer/1.1'],
   }),
   entry('meta-externalads', 'crawler', 'Meta', {
     userAgent: ['meta-externalads'],

@@ -18,9 +18,10 @@ import {
 } from '../../domain/keyset-cursor.js';
 import { buildSoftDelete } from '../../domain/lifecycle-fields.js';
 import { AuthenticationError, recordNotFound } from '../../errors/index.js';
-import type {
-  ConnectedAppAuthServer,
-  GrantRevokedReason,
+import {
+  type ConnectedAppAuthServer,
+  type GrantRevokedReason,
+  usableAppName,
 } from '../../ports/connected-app-auth-server.js';
 import type { ConnectedAppPrincipal } from '../../ports/external-auth-access-token.js';
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
@@ -134,15 +135,11 @@ export function createAgentAccessService(
     clientId: string,
     log: WarningLog,
   ): Promise<string | null> {
-    let name: string;
+    let name: string | undefined;
     try {
-      if (deps.connectedAppAuth) {
-        const given = await deps.connectedAppAuth.server.clientName(clientId);
-        if (given === undefined) return null;
-        name = given;
-      } else {
-        name = await deps.externalAuth.connectApplicationName(clientId);
-      }
+      name = deps.connectedAppAuth
+        ? await deps.connectedAppAuth.server.clientName(clientId)
+        : await deps.externalAuth.connectApplicationName(clientId);
     } catch (error) {
       if (!(error instanceof ExternalAuthAdapterError)) throw error;
       // The adapter's own error: its kind and provider code, never WorkOS's
@@ -150,11 +147,9 @@ export function createAgentAccessService(
       log.warn({ err: error, clientId }, 'Connected app name unavailable');
       return null;
     }
-    // The app chose its own name when it registered. The column holds 1 to
-    // 200 characters once the spaces around it are trimmed; a name outside
-    // that is shown as the client ID too, instead of failing every call.
-    const characters = [...name.replace(/^ +| +$/gu, '')].length;
-    return characters >= 1 && characters <= 200 ? name : null;
+    // The app chose its own name when it registered. One the column cannot
+    // hold is shown as the client ID too, instead of failing every call.
+    return usableAppName(name) ?? null;
   }
 
   return {

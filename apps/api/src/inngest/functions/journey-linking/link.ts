@@ -5,6 +5,7 @@ import { withDatabaseErrorTranslation } from '../../../errors/database-error.js'
 import {
   JOURNEY_EVENTS_ARRIVED,
   JOURNEY_LINKING_CONTINUATION,
+  JOURNEY_LINKING_RECHECK,
   JourneyLinkRefusedError,
   journeyEventsArrivedSchema,
   journeyLinkingContinuationSchema,
@@ -31,6 +32,8 @@ const LINKING_BUDGET: LinkingBudget = { maxSteps: 32, maxWorkMs: 5 * 60_000 };
 // Keep shorter collection opt-in until incremental replay matches whole-window linking.
 export const DEFAULT_LINKING_ARRIVAL_WINDOW: TimeStr = '1m';
 const WORKSPACE_KEY = 'event.data.workspaceId';
+/** How long after a run its re-check starts: past the run's own end. */
+const RECHECK_DELAY_MS = 10_000;
 
 type StoredOutcome = Extract<LinkOutcome, { kind: 'linked' | 'skipped' }>;
 
@@ -69,11 +72,22 @@ function leftCalls(
  *
  * A window the linker refuses never ends the job: the service answers with
  * what to try next, half the calls down to one, then that call by proofs
- * alone, then skipping it, and the job makes each attempt a step of its own,
+ * alone, beside those right behind it that no whole link would take either,
+ * then skipping it, and the job makes each attempt a step of its own,
  * each reading afresh, so a worker that took five minutes to fail is not
  * repeated inside one step and attempts survive a restart. No refused window
- * keeps a workspace's calls pending. After a run stores anything, or the call
- * an attempt named turns out to be gone, the next starts from the normal size.
+ * keeps a workspace's calls pending. A refused whole attempt remembers a
+ * smaller size (half its calls, or the floor of 16 where the open journeys
+ * around one call fill a run) for three times that refusal's duration; after
+ * a run stores anything, or the call an attempt named turns out to be gone,
+ * the next step asks with no size so the service starts from the remembered
+ * size, doubling back on full runs once the hold ends.
+ *
+ * A wake that arrives while an arrival run is live is skipped, and its call
+ * may have come after the ledger was last read. So every run that ends the
+ * work, a continuation too, asks for one re-check (`recheck.ts`), which wakes
+ * the workspace again if a call still waits. A run that hands over asks for
+ * none: its calls are a known backlog, and the chain's last run asks.
  *
  * Environment-scoped `concurrency` is shared by both triggers, with a global
  * admission cap, `capacity` (`RAW_LINK_CAPACITY`): how many workspaces link at
@@ -152,13 +166,12 @@ function createLinkingFunction(
       id: trigger.id,
       retries: 4,
       // Continuous arrivals could keep moving Inngest's debounce job even
-      // past its timeout. Admit one wake per window and at most one live
-      // arrival run per workspace. The ledger holds the work behind every wake.
+      // past its timeout. Admit at most one live arrival run per workspace,
+      // which its collection window also paces. The ledger holds the work
+      // behind every wake. No rate limit: Inngest charges it before the
+      // singleton skips, so a skipped wake would use up the next one's turn.
       ...(fromArrival
-        ? {
-            rateLimit: { key: WORKSPACE_KEY, limit: 1, period: arrivalWindow },
-            singleton: { key: WORKSPACE_KEY, mode: 'skip' },
-          }
+        ? { singleton: { key: WORKSPACE_KEY, mode: 'skip' } }
         : {}),
       // One active linking step per workspace and `capacity` steps across
       // the environment. The worker role's tasks are sized for 2,560 MiB per
@@ -181,9 +194,8 @@ function createLinkingFunction(
           { cause: parsed.error },
         );
       const { orgId, workspaceId } = parsed.data;
-      // Read after the window so a burst's last call is visible even if its
-      // wake was rate-limited. Continuations carry a saved attempt and run
-      // without an arrival delay.
+      // Read after the window so a burst's last call is visible even though
+      // its wake was skipped. Continuations run without an arrival delay.
       if (fromArrival) await step.sleep('collect-arrivals', arrivalWindow);
       // A run per stretch of pending calls, oldest first, each its own step,
       // until none is left behind a gap.
@@ -200,6 +212,17 @@ function createLinkingFunction(
               duePassEventOf(scope, new Date(dueAt)),
             );
         }
+        // The run's last step, and Inngest starts it at `ts`: a wake skipped
+        // between this send and the end of the run is covered too. No event
+        // id: a send whose answer was lost is made again after a backoff that
+        // can outlast the first re-check, and Inngest would drop the second
+        // though wakes were skipped in between. Asking twice is harmless.
+        if (outcome !== 'continued')
+          await step.sendEvent('recheck-linking', {
+            name: JOURNEY_LINKING_RECHECK,
+            ts: Date.now() + RECHECK_DELAY_MS,
+            data: { schemaVersion: 1, orgId, workspaceId },
+          });
         return { outcome, runs };
       };
       let attempt: LinkAttempt | undefined = parsed.data.attempt ?? undefined;
@@ -217,7 +240,13 @@ function createLinkingFunction(
           async () => {
             const started = performance.now();
             inngest.logger.info(
-              { attemptKind: asked?.kind ?? 'whole', stepIndex: index },
+              {
+                attemptKind: asked?.kind ?? 'whole',
+                ...(asked === undefined || asked.kind === 'skip'
+                  ? {}
+                  : { maxCalls: asked.maxCalls }),
+                stepIndex: index,
+              },
               'journey linking attempt started',
             );
             const answer = await withDatabaseErrorTranslation(() =>
@@ -230,6 +259,7 @@ function createLinkingFunction(
                     `The linker refused its window (${answer.refusal}): ${answer.detail}`,
                   ),
                   next: answer.next.kind,
+                  maxCalls: answer.maxCalls,
                 },
                 'Journey linker refused an attempt',
               );
@@ -249,9 +279,11 @@ function createLinkingFunction(
                     }
                   : {}),
                 // A run that linked, or whose window was refused, also says
-                // where that time went: the raw store, PostgreSQL or the worker.
+                // its whole-window size and where that time went: the raw
+                // store, PostgreSQL or the worker.
                 ...(answer.kind === 'linked' || answer.kind === 'fall-back'
                   ? {
+                      maxCalls: answer.maxCalls,
                       readNewEventsMs: answer.readNewEventsMs,
                       readReachableMs: answer.readReachableMs,
                       readMembersMs: answer.readMembersMs,
@@ -263,6 +295,7 @@ function createLinkingFunction(
                 // computed exactly as stored is left, not deleted and inserted.
                 ...(answer.kind === 'linked'
                   ? {
+                      calls: answer.calls,
                       newEvents: answer.newEvents,
                       unchangedJourneys: answer.unchangedJourneys,
                       deletedJourneys: answer.deletedJourneys,

@@ -26,7 +26,8 @@ import {
   listOrganizations,
   recordBrowserOrganization,
 } from './organizations.js';
-import { outputMode, printData, say } from './output.js';
+import { colorEnabled } from './color.js';
+import { outputMode, printData, say, tell } from './output.js';
 import type { Runtime } from './runtime.js';
 import { browserCredentialId, loadSignIns } from './sign-ins.js';
 import { signOut } from './sign-out.js';
@@ -68,6 +69,9 @@ const GLOBAL_OPTIONS = new Set([
   'input',
   'inputFile',
   'updateCheck',
+  'quiet',
+  'color',
+  'noColor',
 ]);
 /** Global options that take a value, so the word after one is not a command. */
 const VALUED_GLOBALS = new Set(['--env', '--server', '--workspace']);
@@ -292,7 +296,7 @@ function builtIns(program: Command, runtime: Runtime): void {
       }
       const started = await startDeviceLogin(runtime, environment, storage);
       const url = started.verificationUriComplete ?? started.verificationUri;
-      say(
+      tell(
         runtime,
         `To sign in to Agentrail ${target}, open ${url} and confirm the code ${started.userCode}.`,
       );
@@ -621,6 +625,11 @@ function baseProgram(runtime: Runtime): Command {
     )
     .option('--json', 'Print data as JSON, as when output is not a terminal.')
     .option('--no-update-check', 'Do not check npm for a newer version today.')
+    .option(
+      '--no-color',
+      'No ANSI colors (also NO_COLOR, or when not a terminal).',
+    )
+    .option('--quiet', 'Suppress progress and status lines on stderr.')
     .exitOverride()
     .configureOutput({
       writeOut: (text) => {
@@ -629,6 +638,8 @@ function baseProgram(runtime: Runtime): Command {
       writeErr: (text) => {
         runtime.stderr.write(text);
       },
+      getOutHasColors: () => runtime.color && runtime.stdout.isTTY,
+      getErrHasColors: () => runtime.color && runtime.stderr.isTTY,
     });
 }
 
@@ -653,11 +664,25 @@ export function forServer(
   };
 }
 
+/** `--quiet` / `--no-color` / `NO_COLOR` applied for this command line. */
+function withOutputFlags(runtime: Runtime, argv: readonly string[]): Runtime {
+  return {
+    ...runtime,
+    quiet: argv.includes('--quiet'),
+    color: colorEnabled(
+      runtime.env,
+      argv.includes('--no-color'),
+      runtime.stdout.isTTY,
+    ),
+  };
+}
+
 /** Runs one command line and returns its exit code. */
 export async function run(
-  runtime: Runtime,
+  given: Runtime,
   argv: readonly string[],
 ): Promise<ExitCode> {
+  const runtime = withOutputFlags(given, argv);
   // Asked alongside the command, so it adds no wait unless the command ends
   // first, and then at most the check's 2 s, once a day. Its notice goes to
   // stderr once the command is done. A failure it does not know is shown in
@@ -674,7 +699,8 @@ export async function run(
     aboutCheck || customServer !== undefined
       ? Promise.resolve(undefined)
       : updateNotice(runtime, argv).catch(
-          (error: unknown) => `The update check failed:\n${inspect(error)}`,
+          (error: unknown) =>
+            `The update check failed:\n${inspect(error, { colors: runtime.color && runtime.stderr.isTTY })}`,
         );
   try {
     // Names each command as it runs, by its declared words, on every request
@@ -699,14 +725,14 @@ export async function run(
       return error.exitCode === 0 ? EXIT.ok : EXIT.usage;
     }
     if (error instanceof CliError) {
-      say(runtime, error.message);
+      tell(runtime, error.message);
       return error.exitCode;
     }
     // A failure the CLI does not know: shown in full, with a code no script
     // reads as Agentrail's answer.
-    say(
+    tell(
       runtime,
-      `agentrail-cli failed unexpectedly. Please report it at ${ISSUES_URL}:\n${inspect(error)}`,
+      `agentrail-cli failed unexpectedly. Please report it at ${ISSUES_URL}:\n${inspect(error, { colors: runtime.color && runtime.stderr.isTTY })}`,
     );
     return EXIT.unexpected;
   } finally {

@@ -63,19 +63,21 @@ export function JourneyInspector({
 }
 
 /**
- * Whether a model placed the step, so its estimate is the model's: an
+ * Whether a model placed the step, so its place is the model's guess: an
  * inferred link on its path, or an inferred placement that no nested call
  * made (a server's untraced call joined the request it ran inside, and no
- * model weighed it).
+ * model weighed it). Where the rest of its path is not read yet, a nested call
+ * may still be on it.
  */
 function modelPlaced(
   step: ObservedStep['step'],
-  links: readonly Pick<JourneyVisualLink, 'rule'>[],
+  path: ReturnType<typeof tracePlacement>,
 ): boolean {
   return (
-    links.some((link) => link.rule === 'inferred') ||
+    path.links.some((link) => link.rule === 'inferred') ||
     (step.context.placement === 'inferred' &&
-      !links.some((link) => link.rule === 'nested_call'))
+      !path.unread &&
+      !path.links.some((link) => link.rule === 'nested_call'))
   );
 }
 
@@ -154,13 +156,8 @@ function InspectedEvent({
             {copy.placementHint('ambiguous')}
           </p>
         ) : null}
-        {!step.diagnostic && modelPlaced(step, path.links) ? (
-          <p className="flex items-center gap-1 text-xs leading-5 font-medium">
-            {copy.modelEstimate(step.confidence)}
-            <InfoTip label={aboutLabel(copy.modelEstimate(step.confidence))}>
-              {copy.estimateHint}
-            </InfoTip>
-          </p>
+        {!step.diagnostic && modelPlaced(step, path) ? (
+          <p className="text-xs leading-5 font-medium">{copy.guess}</p>
         ) : null}
         {ambiguity ? (
           <p className="text-xs leading-5 text-muted-foreground">
@@ -461,10 +458,8 @@ function Connection({
       <p className="text-muted-foreground">
         {link.causal ? copy.causal : copy.noncausal}
       </p>
-      {link.estimate !== null ? (
-        <p className="text-muted-foreground">
-          {copy.modelEstimate(link.estimate)}
-        </p>
+      {link.rule === 'inferred' ? (
+        <p className="text-muted-foreground">{copy.guess}</p>
       ) : null}
       {link.checks.length > 0 ? (
         <ul className="flex flex-col gap-1.5">

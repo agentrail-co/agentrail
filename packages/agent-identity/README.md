@@ -15,8 +15,20 @@ The SDK contract lists the default key directories and the opt-in signers
 separately. Recognizing a signer in this package does not enable directory
 fetches in deployed SDKs.
 
+A client that no list names is a crawler when its user agent gives a
+contact page or a name ending in bot, crawler or spider. A name ending
+in agent, assistant or `-User` (`ExampleAgent`, `Example-User`) says it
+acts for someone, so its contact page alone does not make it a crawler.
+One that also holds a crawler's word (`SiteAuditAgent`), or is only the
+header's own name (`CustomUserAgent`), does not say so. The linker and
+the MCP and CLI tabs read this one rule. Meta sends the bare
+`meta-webindexer/1.1` for its search indexer and for its assistant, so
+that exact string is named as a Meta fetch that may be either.
+
 Raw crawler filtering applies only to anonymous HTTP and edge visits.
 A tool call, signed-in person, registration, CLI, verified signature,
 connected trace, or returned session keeps the event eligible for linking.
+So does a returned link code, but not from a crawler on the list, which
+follows marked links as it follows any other.
 Legacy edge sessions with no rotation or provenance still count as minted
 on that request.

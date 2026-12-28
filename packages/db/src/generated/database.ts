@@ -330,6 +330,9 @@ export type JourneyActorBasis = 'declared' | 'observed' | 'verified';
 
 export type JourneyActorKind = 'agent' | 'crawler' | 'person' | 'unknown';
 
+export type JourneyAlertAgentBasis =
+  'declared' | 'observed' | 'unnamed' | 'verified';
+
 export type JourneyAlertEntrySurface = 'api' | 'docs' | 'mcp' | 'web_app';
 
 export type JourneyAlertOutcomeKind = 'job' | 'none' | 'outside' | 'probe';
@@ -404,6 +407,7 @@ export type MembershipStatus = 'active' | 'inactive';
 export type ModelSpendFeature =
   | 'brand_discovery'
   | 'brand_research'
+  | 'connector_kit'
   | 'sdk_setup'
   | 'simulations'
   | 'workflow_generation';
@@ -1331,6 +1335,9 @@ export interface IntegrationConnections {
 }
 
 export interface JourneyAlertOutcomes {
+  agent: string | null;
+  agent_basis: JourneyAlertAgentBasis | null;
+  agent_model: string | null;
   answer: string | null;
   created_at: Generated<Timestamp>;
   ended_at: Timestamp;
@@ -1470,6 +1477,13 @@ export interface JourneyLinkingRuns {
   started_at: Timestamp;
   telemetry: Json | null;
   window_minutes: number;
+  workspace_id: string;
+}
+
+export interface JourneyLinkingWindowLimits {
+  hold_until: Timestamp;
+  max_calls: number;
+  org_id: string;
   workspace_id: string;
 }
 
@@ -2554,6 +2568,7 @@ export interface DB {
   journey_linking_coverage: JourneyLinkingCoverage;
   journey_linking_revisions: JourneyLinkingRevisions;
   journey_linking_runs: JourneyLinkingRuns;
+  journey_linking_window_limits: JourneyLinkingWindowLimits;
   journey_sources: JourneySources;
   journey_telemetry_logs: JourneyTelemetryLogs;
   journey_telemetry_spans: JourneyTelemetrySpans;

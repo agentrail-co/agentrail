@@ -6,8 +6,6 @@ import {
   type JourneySourceKind,
   type JourneyStepDriver,
   type JourneyStepDriverRule,
-  type JourneyStepEvidence,
-  type JourneyStepJoin,
   type JourneySurface,
 } from '@agentrail/contracts';
 import type { JourneyRange } from './filters';
@@ -58,22 +56,6 @@ const DRIVER_RULE: Record<JourneyStepDriverRule, string> = {
   'pointer-path': 'a pointer path before each click',
   'human-typing': 'typing at a human cadence',
   mixed: 'the clicks and the typing disagree',
-};
-
-const EVIDENCE: Record<JourneyStepEvidence, string> = {
-  anchor: 'Anchor',
-  verified: 'Proven',
-  inferred: 'Inferred',
-  ambiguous: 'Ambiguous',
-};
-
-const JOIN: Record<JourneyStepJoin, string> = {
-  trace: 'same trace',
-  session: 'same session',
-  marker: 'tracked link',
-  registration: 'same registration',
-  inferred: 'timing and fingerprint',
-  nested_call: 'a call made inside another request',
 };
 
 const SURFACE: Record<JourneySurface, string> = {
@@ -357,6 +339,12 @@ export const journeysCopy = {
     `Calls itself ${declared}, behaves like ${behaved}`,
   signedIn: 'Signed-in account',
   signedInHint: 'A person’s verified account was used on it.',
+  maybeSignedIn: 'Possibly signed in',
+  maybeSignedInHint:
+    'Only unproven steps were signed in, and those may be someone else’s.',
+  // How many of a journey's steps its name covers.
+  onSteps: (named: number, steps: number) =>
+    `on ${named.toLocaleString()} of ${steps.toLocaleString()} steps`,
   unknownHint: 'Nothing in its steps names an agent or a signed-in person yet.',
   // A journey
   loadingJourney: 'Loading the journey…',
@@ -365,8 +353,6 @@ export const journeysCopy = {
     'This journey could not be refreshed. Showing what was last loaded.',
   backToList: 'Back to journeys',
   timeline: 'Steps',
-  timelineDescription:
-    'In order, each with how it joined the anchor: the first step that signed in, or else the first. A verified step is joined by proofs; an inferred one by the model, with how sure it is. A page view also says who drove it, from how the page was used.',
   time: 'Time',
   surface: 'Surface',
   what: 'What',
@@ -375,7 +361,6 @@ export const journeysCopy = {
   userAgent: 'User agent',
   step: 'Step',
   none: '—',
-  evidenceLabel: (evidence: JourneyStepEvidence) => EVIDENCE[evidence],
   driver: 'Driver',
   driverLabel: (driver: JourneyStepDriver) => DRIVER[driver],
   // Why a step's driver is what it is; with the model's probability where it scored.
@@ -385,10 +370,6 @@ export const journeysCopy = {
       : `${DRIVER_RULE[driver.rule]}; Agentrail’s model put the chance it was software at ${String(Math.round(driver.p * 100))}%`,
   handoff: (from: JourneyStepDriver, to: JourneyStepDriver) =>
     `Driver changed: ${DRIVER[from].toLowerCase()} to ${DRIVER[to].toLowerCase()}`,
-  anchorDetail: 'the other steps join this one',
-  joinedBy: (join: JourneyStepJoin) => `by ${JOIN[join]}`,
-  confidence: (share: number) =>
-    `${Math.round(share * 100).toLocaleString()}% model estimate`,
   surfaceLabel: (surface: JourneySurface) => SURFACE[surface],
   // A step's kind in a reader's words, by its surface where the kind is a
   // bare request.

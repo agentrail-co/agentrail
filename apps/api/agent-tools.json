@@ -898,7 +898,7 @@
   {
     "name": "journeys_get",
     "title": "Get journey",
-    "description": "Returns the inspection view of one real-traffic journey: actor identity, behaviour and harness reading, surfaces crossed, and evidence summary. If the journey was merged into another after re-linking, returns movedTo with the target journey ID. Read the ordered steps with journeys_get_steps.",
+    "description": "Returns the inspection view of one real-traffic journey: actor identity, behaviour and harness reading, surfaces crossed, and evidence summary. The actor is read from the steps proven to the journey’s anchor, which attribution.steps counts; attribution.otherAgents names the agents seen on steps joined only by inference, with how many steps each took, and attribution.signedIn is inferred where only such steps were signed in. If the journey was merged into another after re-linking, returns movedTo with the target journey ID. Read the ordered steps with journeys_get_steps.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -934,7 +934,7 @@
   {
     "name": "journeys_get_steps",
     "title": "List journey steps",
-    "description": "Returns one cursor-paged slice of ordered steps in a real-traffic journey: timestamp, surface, HTTP method/path/status, MCP method/tool, CLI command, client, link join reason and confidence.",
+    "description": "Returns one cursor-paged slice of ordered steps in a real-traffic journey: timestamp, surface, HTTP method/path/status, MCP method/tool, CLI command, client, link join reason and confidence, which for an inferred step is the model’s own estimate, not a measured rate.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,

@@ -28,6 +28,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Sent = BrowserCall['events'][number];
 type SentRun = NonNullable<Sent['webmcp']>;
 type SentCli = NonNullable<Sent['cli']>;
+type SentSession = NonNullable<Sent['session']>;
 type FilledWhenAbsent = 'argumentBytes' | 'resultBytes';
 /**
  * agentrail-browser types a WebMCP run's byte counts as always sent, though
@@ -38,8 +39,13 @@ type FilledWhenAbsent = 'argumentBytes' | 'resultBytes';
  * Since 0.4.0 it types a CLI's `evidence` as a readonly array, which the
  * collector parses as any array; only its mutability differs, so it is read
  * here as the collector's.
+ *
+ * Since 0.8.0 its event is the edge's too, so it types where a session's id
+ * came from (`source`), which the script never sends and the collector takes
+ * from no page. `agentrail-browser-calls.test.ts` fails if it is ever sent.
  */
-type SentEvent = Omit<Sent, 'webmcp' | 'cli'> & {
+type SentEvent = Omit<Sent, 'webmcp' | 'cli' | 'session'> & {
+  readonly session: Omit<SentSession, 'source'> | null;
   readonly webmcp?:
     | (Omit<SentRun, FilledWhenAbsent> & {
         readonly [K in FilledWhenAbsent]?: SentRun[K] | undefined;

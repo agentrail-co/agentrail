@@ -807,7 +807,8 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
           method: 'POST',
           url: '/oauth/register',
           json: {
-            client_name: 'agentrail-cli on a laptop',
+            // The name the CLI registers with, which must stay allowed.
+            client_name: 'Agentrail CLI',
             grant_types: [
               'urn:ietf:params:oauth:grant-type:device_code',
               'refresh_token',

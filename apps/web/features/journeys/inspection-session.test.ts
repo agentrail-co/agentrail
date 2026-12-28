@@ -197,24 +197,35 @@ it('clears the selected event on Escape', () => {
   expect(aside()).toContain(copy.selectEvent);
 });
 
-it('does not describe an ambiguous anchor’s proof score as a model estimate', () => {
+// Fails if someone shows the model's number on an inferred step or its link: a
+// reader takes "60%" for how often such a step is right, which nobody measured.
+it('says an inferred step is a guess, with no percentage', () => {
+  act(() => root.render(session(inspectionFixture())));
+  const aside = container.querySelector('aside')?.textContent ?? '';
+  expect(aside).toContain('GET /page-1');
+  // The step, and each of the two links it touches.
+  expect(aside.split(copy.guess)).toHaveLength(4);
+  expect(aside).not.toContain('%');
+});
+
+it('does not describe an ambiguous anchor’s own placement as a guess', () => {
   window.history.replaceState(null, '', '/journeys/test?event=event-0');
   const incoming = inspectionFixture();
   const anchor = incoming.steps[0];
   if (!anchor) throw new Error('Fixture needs an anchor');
   anchor.context.placement = 'ambiguous';
-  anchor.confidence = 1;
   act(() => root.render(session(incoming)));
-  expect(container.querySelector('aside')?.textContent).not.toContain(
-    '100% model estimate',
+  const why = [...container.querySelectorAll('aside section')].find(
+    (section) => section.querySelector('h3')?.textContent === copy.why,
   );
+  expect(why?.textContent).toContain(copy.placementHint('ambiguous'));
+  expect(why?.textContent).not.toContain(copy.guess);
   expect(container.querySelector('aside')?.textContent).toContain('Ambiguous');
 });
 
-// Fails if someone shows a model estimate for a step only a nested call
-// placed: no model weighed it, so a percentage would be a number nobody
-// measured.
-it('gives no model estimate for a step a nested call placed', () => {
+// Fails if someone calls a step only a nested call placed a guess from timing
+// and fingerprint: it joined the request it ran inside, and no model weighed it.
+it('does not call a step a nested call placed a guess', () => {
   window.history.replaceState(null, '', '/journeys/test?event=event-1');
   const incoming = inspectionFixture();
   const step = incoming.steps[1];
@@ -224,10 +235,29 @@ it('gives no model estimate for a step a nested call placed', () => {
   step.confidence = 1;
   link.rule = 'nested_call';
   link.estimate = null;
+  // The step's other link is a guess of its own.
+  incoming.visualization.links = [link];
   act(() => root.render(session(incoming)));
   const aside = container.querySelector('aside')?.textContent ?? '';
-  expect(aside).not.toContain('100% model estimate');
+  expect(aside).not.toContain(copy.guess);
   expect(aside).toContain(copy.rule('nested_call'));
+});
+
+// Fails if someone calls a step a guess from timing and fingerprint before the
+// steps that place it are read: a nested call may be what placed it.
+it('does not call a step a guess while what placed it is unread', () => {
+  window.history.replaceState(null, '', '/journeys/test?event=event-1');
+  const incoming = inspectionFixture();
+  const link = incoming.visualization.links[0];
+  if (!link) throw new Error('Fixture needs a joined step');
+  link.rule = 'session';
+  link.estimate = null;
+  link.from = 'event-unread';
+  incoming.visualization.links = [link];
+  act(() => root.render(session(incoming)));
+  const aside = container.querySelector('aside')?.textContent ?? '';
+  expect(aside).toContain(copy.rule('session'));
+  expect(aside).not.toContain(copy.guess);
 });
 
 it('identifies ambiguous individual events and mixed groups in the graph', () => {

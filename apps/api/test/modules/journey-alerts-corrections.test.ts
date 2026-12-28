@@ -86,6 +86,8 @@ it('waits at 35 minutes and finishes at 61 after success at 58 without naming a 
         workflowId: job.workflowId,
         workflowVersionId: job.workflowVersionId,
         result: 'finished',
+        // The job matches no call, so the attempt's own start.
+        decidedBy: start.eventId,
       },
     ],
   });

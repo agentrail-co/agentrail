@@ -12,18 +12,26 @@ import {
 import { InvariantViolationError } from '../../errors/index.js';
 import type { QueueBacklogProbe } from '../../ports/queue-backlog-probe.js';
 import { attemptForAlerts, correctedOutcome } from './attempts.js';
+import { linkedJourneyDetailSchema } from '../journey-linking/output.js';
 import { queueSettledAt } from '../journey-linking/settlement.js';
+import {
+  stepAgentReaderOf,
+  type StepAgent,
+} from '../journey-linking/summary.js';
 import {
   alertJobsOf,
   matchJourney,
   stopKindOf,
   type JourneyOutcome,
+  type MatchedOutcome,
 } from './matcher.js';
 import {
+  findJourneyDetailOfRun,
   findStopIds,
   hasOutcomes,
   insertNewStops,
   insertOutcomes,
+  listJourneyNames,
   listJourneysToEvaluate,
   listProductionAttempts,
   listJobsInUse,
@@ -102,7 +110,41 @@ interface Evaluated {
   readonly runId: string;
   readonly lastReceivedAt: Date;
   readonly endedAt: Date;
-  readonly outcomes: readonly JourneyOutcome[];
+  readonly outcomes: readonly NamedOutcome[];
+}
+
+/** An outcome with who took the step that decided it; null where none did. */
+interface NamedOutcome {
+  readonly outcome: JourneyOutcome;
+  readonly agent: StepAgent | null;
+}
+
+/** An outcome's three agent columns; all null where no step decided it. */
+function agentColumnsOf(
+  agent: StepAgent | null,
+): Pick<OutcomeRow, 'agent' | 'agentBasis' | 'agentModel'> {
+  if (agent === null)
+    return { agent: null, agentBasis: null, agentModel: null };
+  const { named, model } = agent;
+  return {
+    agent: named?.name ?? null,
+    agentBasis: named?.basis ?? 'unnamed',
+    agentModel: model,
+  };
+}
+
+/** Whether a step decided this outcome: any but a probe or `none`. */
+const isDecided = (
+  outcome: MatchedOutcome,
+): outcome is Extract<MatchedOutcome, { decidedBy: string }> =>
+  outcome.kind === 'job' || outcome.kind === 'outside';
+
+/** The agent a journey's own row names, with its model. */
+function rowAgentOf(
+  row: Awaited<ReturnType<typeof listJourneyNames>>[number],
+): StepAgent {
+  const { name, basis, model } = row;
+  return { named: name === null ? null : { name, basis }, model };
 }
 
 /** What the write stored; null when the workspace was gone by then. */
@@ -187,6 +229,38 @@ export function createJourneyAlertsPassService(deps: {
   }
 
   /**
+   * Reads who took a step of a journey: its row's own agent where every step
+   * is proven to its anchor, else the agent of the proven group holding the
+   * step, from its stored detail. Undefined where the linker has replaced
+   * the journey since it was listed.
+   */
+  async function stepAgentReader(
+    scope: WorkspaceScope,
+    journey: { readonly id: string; readonly run_id: string },
+    row: Awaited<ReturnType<typeof listJourneyNames>>[number] | undefined,
+    steps: readonly LinkageEvent[],
+  ): Promise<((eventId: string) => StepAgent) | undefined> {
+    if (row?.run_id !== journey.run_id) return undefined;
+    const own = rowAgentOf(row);
+    if (row.proven) return () => own;
+    const stored = await findJourneyDetailOfRun(db, {
+      ...scope,
+      journeyId: journey.id,
+      runId: journey.run_id,
+    });
+    if (stored === undefined) return undefined;
+    const detail = linkedJourneyDetailSchema.parse(stored.detail);
+    // A journey of a backend's telemetry was linked from its projection,
+    // which its detail keeps; any other from its stored events.
+    const events = detail.telemetry?.events ?? steps;
+    return stepAgentReaderOf(
+      detail,
+      new Map(events.map((event) => [event.id, event])),
+      own,
+    );
+  }
+
+  /**
    * The outcomes and the stops they name, in one transaction, for the
    * journeys still stored as they were read; the ids of the stops it
    * inserted.
@@ -227,7 +301,7 @@ export function createJourneyAlertsPassService(deps: {
       for (const journey of [...evaluated].sort(
         (a, b) => a.endedAt.getTime() - b.endedAt.getTime(),
       ))
-        for (const outcome of journey.outcomes) {
+        for (const { outcome } of journey.outcomes) {
           const stop = stopOf(outcome);
           if (stop === null) continue;
           const key = stopKeyOf(stop);
@@ -263,7 +337,7 @@ export function createJourneyAlertsPassService(deps: {
       );
       const stopIds = inserted.length === 0 ? known : await idsOf();
       const rows = evaluated.flatMap((journey) =>
-        journey.outcomes.map((outcome): OutcomeRow => {
+        journey.outcomes.map(({ outcome, agent }): OutcomeRow => {
           const stop = stopOf(outcome);
           const stopId = stop === null ? null : stopIds.get(stopKeyOf(stop));
           // Inserted above, or stored before.
@@ -275,6 +349,7 @@ export function createJourneyAlertsPassService(deps: {
             journeyId: journey.journeyId,
             endedAt: journey.endedAt,
             stopId,
+            ...agentColumnsOf(agent),
           };
           switch (outcome.kind) {
             case 'probe':
@@ -398,20 +473,34 @@ export function createJourneyAlertsPassService(deps: {
         .map((journey) => journey.id);
       const { steps, attempts, jobs } = await readMatches(scope, journeyIds);
       const evaluated: Evaluated[] = [];
+      const matched: {
+        readonly journey: (typeof journeys)[number];
+        readonly steps: readonly LinkageEvent[];
+        readonly outcomes: readonly MatchedOutcome[];
+      }[] = [];
       let later = 0;
       let replacedOnRead = 0;
+      const evaluatedOf = (
+        journey: (typeof journeys)[number],
+        outcomes: readonly NamedOutcome[],
+      ): Evaluated => ({
+        journeyId: journey.id,
+        runId: journey.run_id,
+        lastReceivedAt: journey.last_received_at,
+        endedAt: new Date(journey.end_ms),
+        outcomes,
+      });
       for (const journey of journeys) {
-        const base = {
-          journeyId: journey.id,
-          runId: journey.run_id,
-          lastReceivedAt: journey.last_received_at,
-          endedAt: new Date(journey.end_ms),
-        };
         if (journey.corrections.length > 0) {
-          evaluated.push({
-            ...base,
-            outcomes: journey.corrections.map(correctedOutcome),
-          });
+          evaluated.push(
+            evaluatedOf(
+              journey,
+              journey.corrections.map((correction) => ({
+                outcome: correctedOutcome(correction),
+                agent: null,
+              })),
+            ),
+          );
           continue;
         }
         const journeySteps = steps.get(journey.id);
@@ -430,7 +519,55 @@ export function createJourneyAlertsPassService(deps: {
           later += 1;
           continue;
         }
-        evaluated.push({ ...base, outcomes: match.outcomes });
+        matched.push({
+          journey,
+          steps: journeySteps,
+          outcomes: match.outcomes,
+        });
+      }
+
+      const rows = new Map(
+        (
+          await listJourneyNames(db, {
+            ...scope,
+            journeyIds: matched.flatMap(({ journey, outcomes }) =>
+              outcomes.some(isDecided) ? [journey.id] : [],
+            ),
+          })
+        ).map((row) => [row.id, row]),
+      );
+      for (const { journey, steps: journeySteps, outcomes } of matched) {
+        // A probe or `none`, its only outcome, is decided by no step.
+        if (!outcomes.some(isDecided)) {
+          evaluated.push(
+            evaluatedOf(
+              journey,
+              outcomes.map((outcome) => ({ outcome, agent: null })),
+            ),
+          );
+          continue;
+        }
+        // One journey's detail at a time: it can hold 25,000 steps.
+        // eslint-disable-next-line no-await-in-loop
+        const agentOf = await stepAgentReader(
+          scope,
+          journey,
+          rows.get(journey.id),
+          journeySteps,
+        );
+        if (agentOf === undefined) {
+          replacedOnRead += 1;
+          continue;
+        }
+        evaluated.push(
+          evaluatedOf(
+            journey,
+            outcomes.map((outcome) => ({
+              outcome,
+              agent: isDecided(outcome) ? agentOf(outcome.decidedBy) : null,
+            })),
+          ),
+        );
       }
 
       const written = await write(scope, evaluated);

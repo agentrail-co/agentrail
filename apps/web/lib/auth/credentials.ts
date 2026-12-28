@@ -8,6 +8,7 @@ import {
   clearResetToken,
   readResetToken,
 } from '../../features/auth/reset-intent.server';
+import { consumeConnectReturn } from '../../features/connect/return.server';
 import { routes } from '../routes';
 import { localAuth } from './adapter';
 import { authIsConfigured } from './config.server';
@@ -52,7 +53,12 @@ export const signInWithPassword: LocalCredentialActions['signInWithPassword'] =
         return { status: 'rejected', reason: 'invalid' };
       return credentialFailure(error);
     }
-    redirect(await signInDestination(returnTo));
+    const destination = await signInDestination(returnTo);
+    if (destination === routes.resumeConnect) {
+      const pending = await consumeConnectReturn();
+      redirect(pending ? routes.connect(pending) : routes.home);
+    }
+    redirect(destination);
   };
 
 export const startSignUp: LocalCredentialActions['startSignUp'] = async (

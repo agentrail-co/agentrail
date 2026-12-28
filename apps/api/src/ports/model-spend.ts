@@ -48,6 +48,12 @@ export type SpendAttribution = WorkspaceScope &
         readonly source: 'agent';
         readonly resource: SpendResource<'sdk_setup_attempt'>;
       }
+    | {
+        /** Drafting a plugin's submission kit, which saves nothing. */
+        readonly feature: 'connector_kit';
+        readonly source: 'question';
+        readonly resource: null;
+      }
   );
 
 interface WorkspaceScope {
@@ -111,6 +117,13 @@ export const spendFor = {
       feature: 'sdk_setup',
       source: 'agent',
       resource: { type: 'sdk_setup_attempt', id: attemptId },
+    }) satisfies SpendAttribution,
+  kitDraft: (scope: WorkspaceScope) =>
+    ({
+      ...scope,
+      feature: 'connector_kit',
+      source: 'question',
+      resource: null,
     }) satisfies SpendAttribution,
 };
 

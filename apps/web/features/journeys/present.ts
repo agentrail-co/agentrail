@@ -13,6 +13,49 @@ export function actorName(actor: JourneyActor) {
   );
 }
 
+// Whether a journey says who walked it: by name, or as a person, an agent or a
+// crawler no one named.
+export function isIdentified(actor: JourneyActor) {
+  return actor.name !== null || actor.kind !== 'unknown';
+}
+
+// How many steps who walked it covers, where not all: only those proven to the
+// journey's anchor. Nothing where no one is identified, or where an API from
+// before the attribution did not say.
+export function namedSteps({
+  journey,
+  attribution,
+}: Pick<JourneyInspection, 'journey' | 'attribution'>): string | null {
+  if (
+    attribution === undefined ||
+    !isIdentified(journey.actor) ||
+    attribution.steps === journey.steps
+  )
+    return null;
+  return copy.onSteps(attribution.steps, journey.steps);
+}
+
+export type SeenAgent = { name: string; again: boolean; steps: number };
+
+// The agents named only on steps not proven to its anchor, inferred or
+// ambiguous, each name once whatever it is known by, the most steps first.
+// `again` where the journey itself goes by it.
+export function othersSeen({
+  journey,
+  attribution,
+}: Pick<JourneyInspection, 'journey' | 'attribution'>): SeenAgent[] {
+  const steps = new Map<string, number>();
+  for (const other of attribution?.otherAgents ?? [])
+    steps.set(other.name, (steps.get(other.name) ?? 0) + other.steps);
+  return [...steps]
+    .map(([name, count]) => ({
+      name,
+      again: name === journey.actor.name || name === journey.harness,
+      steps: count,
+    }))
+    .sort((a, b) => b.steps - a.steps);
+}
+
 // The page or call the journey started on, as the list shows it.
 export function entryText(entry: Journey['entry']) {
   if (entry.http === null) return copy.kindLabel(entry.kind, entry.surface);

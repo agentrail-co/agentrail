@@ -1,5 +1,6 @@
 import {
   journeyInspectionReadSchema,
+  JOURNEY_ATTRIBUTION_HEADER,
   JOURNEY_CLI_HEADER,
   JOURNEY_DIAGNOSTICS_HEADER,
   JOURNEY_CRAWLER_HEADER,
@@ -88,6 +89,7 @@ export const getJourneyInspection = (
         [JOURNEY_WIRE_HEADER]: 'true',
         [JOURNEY_WIRE_READING_HEADER]: 'true',
         [JOURNEY_CRAWLER_HEADER]: 'true',
+        [JOURNEY_ATTRIBUTION_HEADER]: 'true',
       },
     },
   );

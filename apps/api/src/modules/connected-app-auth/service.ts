@@ -17,6 +17,7 @@ import {
   type OrganizationSwitchPolicy,
   type PendingSignIn,
   SwitchRefusedError,
+  usableAppName,
 } from '../../ports/connected-app-auth-server.js';
 import type { AgentAccessService } from '../agent-access/index.js';
 import { signTicket } from './ticket.js';
@@ -112,7 +113,7 @@ export function createConnectService(
         });
       return {
         app: {
-          name: pending.clientName ?? null,
+          name: usableAppName(pending.clientName) ?? null,
           returnHost: pending.returnHost,
         },
         server: pending.resource,

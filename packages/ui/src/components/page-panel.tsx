@@ -20,7 +20,7 @@ export function PagePanel({
   className,
   ...props
 }: Omit<ComponentProps<'section'>, 'title'> & {
-  title: string;
+  title: ReactNode;
   description?: string;
   footer?: ReactNode;
   leading?: ReactNode;

@@ -17,8 +17,11 @@ export const mapCopy = {
   map: 'Map',
   title: 'Journey map',
   cli: 'CLI',
-  summary: (actor: string, host: string) =>
-    host === '' ? actor : `${actor} on ${host}`,
+  // `onSteps` says how many steps the name covers, where not every one.
+  summary: (actor: string, onSteps: string | null, host: string) => {
+    if (onSteps === null) return host === '' ? actor : `${actor} on ${host}`;
+    return [`${actor}, ${onSteps}`, host].filter(Boolean).join(' · ');
+  },
   places: 'Places',
   visits: 'Visits',
   returns: 'Returns',

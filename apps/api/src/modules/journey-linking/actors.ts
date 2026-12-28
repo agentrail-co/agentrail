@@ -291,26 +291,65 @@ function stripServerMintedJoinKeys(event: LinkageEvent): LinkageEvent {
 }
 
 /**
- * Only anonymous HTTP visits can be filtered before linking. Edge sessions
- * with no provenance retain the legacy assumption that the edge minted them.
- * A returned session or connected span is evidence the linker must see.
+ * What ties a visit to anything beyond itself. A listed crawler follows the
+ * links it finds, the ones we marked among them, so a code it returned says
+ * which page it read and not that anyone sent it.
  */
-export function rawCrawlerOf(event: LinkageEvent): string {
-  if (
-    (event.surface !== 'edge' && event.surface !== 'http') ||
+function keysFromElsewhere(event: LinkageEvent, step: ActorStep): string[] {
+  const own = stripServerMintedJoinKeys(event);
+  return joinKeysOf(
+    listedCrawlerOf(step) === null
+      ? own
+      : { ...own, markers: { served: [], seen: [] } },
+  );
+}
+
+/** Whether a step shows who called, whatever its user agent says. */
+function showsItsCaller(event: LinkageEvent): boolean {
+  return (
     event.principal !== null ||
     event.registration !== null ||
     event.cli != null ||
     event.actor.client !== null ||
-    event.actor.signature?.outcome === 'verified' ||
-    joinKeysOf(stripServerMintedJoinKeys(event)).length > 0
+    event.actor.signature?.outcome === 'verified'
+  );
+}
+
+/**
+ * Only anonymous HTTP visits can be filtered before linking. Edge sessions
+ * with no provenance retain the legacy assumption that the edge minted them.
+ * A returned session or connected span is evidence the linker must see, and
+ * so is a returned code, except from a listed crawler.
+ */
+export function rawCrawlerOf(event: LinkageEvent): string {
+  const step = actorStepOf(event, null);
+  if (
+    (event.surface !== 'edge' && event.surface !== 'http') ||
+    showsItsCaller(event) ||
+    keysFromElsewhere(event, step).length > 0
   )
     return '';
-  const step = actorStepOf(event, null);
   const crawler = crawlerOf([step]);
   return crawler === null
     ? ''
     : (crawler.name ?? step.actor.verifiedBot?.category ?? '');
+}
+
+/**
+ * The trace that decides whether an app server's step is linked: the one
+ * whatever received the request first opened, where the step itself shows
+ * neither its caller nor a session. Such a step is the inside of that
+ * request, our server's own calls included, so it goes where the request
+ * goes. Null for every other step, which is judged by itself.
+ */
+export function traceDeciding(event: LinkageEvent): string | null {
+  return event.surface === 'http' &&
+    event.span !== null &&
+    event.span.parentSpanId !== null &&
+    event.session === null &&
+    !showsItsCaller(event)
+    ? event.span.traceId
+    : null;
 }
 
 /**

@@ -11,7 +11,7 @@ import { crawlerPosingAsBrowser } from '../../domain/declared-crawler.js';
  * (`domain/known-agents.ts`) changes. Rows keep the version that classed
  * them, and `agent-tool-calls reclassify` classes older rows again.
  */
-export const CLASSIFIER_VERSION = 10;
+export const CLASSIFIER_VERSION = 11;
 
 /**
  * Agentrail's own checks of a customer's server: never a customer's agent,

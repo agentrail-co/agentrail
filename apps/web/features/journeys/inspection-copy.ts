@@ -70,7 +70,8 @@ const NARRATIVE: Record<JourneySurface, (count: number) => string> = {
   a2a: (count) =>
     `sent ${counted(count, 'agent-to-agent message', 'agent-to-agent messages')}`,
   genai: (count) => `made ${counted(count, 'AI model call', 'AI model calls')}`,
-  auth: () => 'signed in',
+  // The step says nothing of whose account it was, or whether it worked.
+  auth: () => 'reached sign-in',
   payment: (count) => `took ${counted(count, 'payment step', 'payment steps')}`,
   custom: (count) => `sent ${counted(count, 'custom event', 'custom events')}`,
 };
@@ -80,6 +81,11 @@ export const inspectionCopy = {
   summary: 'Summary',
   narrative: (name: string, parts: readonly string[]) =>
     `${name} ${list.format(parts)}.`,
+  // The steps the sentence before leaves out, where it names any.
+  narrativeInferred: (count: number, named: boolean) =>
+    `${count.toLocaleString()}${named ? ' more' : ''} ${count === 1 ? 'step' : 'steps'} may be someone else’s.`,
+  narrativeUnread: (count: number) =>
+    `${counted(count, 'step joins', 'steps join')} the journey through steps not read yet.`,
   narrativePart: (surface: JourneySurface, count: number) =>
     NARRATIVE[surface](count),
   replayJourney: 'Replay journey',
@@ -147,10 +153,14 @@ export const inspectionCopy = {
     })[value],
   anchorPlacement:
     'This event anchors the journey. Its placement is evaluated separately.',
-  modelEstimate: (value: number) =>
-    `${Math.round(value * 100).toLocaleString()}% model estimate`,
-  estimateHint:
-    'Agentrail’s estimate of how likely the link is. It is not a measured accuracy.',
+  guess: 'A guess from timing and fingerprint. It can be wrong.',
+  // Who else took the journey's steps. `again` is the journey's own name.
+  alsoSeen: (named: boolean) =>
+    named ? 'Also seen on unproven steps:' : 'Seen on unproven steps:',
+  otherAgent: (name: string, again: boolean, steps: number) =>
+    `${name}${again ? ' again' : ''}, on ${counted(steps, 'step', 'steps')}`,
+  moreAgents: (count: number) =>
+    `and ${counted(count, 'more agent', 'more agents')}`,
   provenLine: 'Proof',
   inferredLine: 'Inferred',
   conditionalLine: 'Conditional',

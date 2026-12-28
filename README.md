@@ -119,6 +119,7 @@ npx agentrail-cli check http://127.0.0.1:4321 --fix-prompt-only
 --json-file <path>    Also write the JSON report to this file, whatever --format prints.
 --timeout <seconds>   Stop reading after this long. Default 120.
 --no-color            No ANSI colors (also NO_COLOR=1, or when not a terminal).
+--quiet               Suppress the progress line on stderr.
 --browser             Not available yet (waits until Chrome honors UrlPolicy at the socket).
 ```
 

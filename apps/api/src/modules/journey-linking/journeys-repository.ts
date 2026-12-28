@@ -326,6 +326,20 @@ export async function findJourneyStepDetail(
   return rows[0]?.detail;
 }
 
+/** A journey's stored detail, whole, and when its first step arrived. */
+export function findJourneyDetail(
+  executor: DatabaseExecutor,
+  input: WorkspaceScope & { readonly journeyId: string },
+) {
+  return executor
+    .selectFrom('linked_journeys')
+    .select(['detail', 'first_received_at'])
+    .where('org_id', '=', input.orgId)
+    .where('workspace_id', '=', input.workspaceId)
+    .where('id', '=', input.journeyId)
+    .executeTakeFirst();
+}
+
 /** Of these events, the ones in this journey. */
 export function findJourneyMembers(
   executor: DatabaseExecutor,

@@ -12,11 +12,10 @@
  */
 
 /**
- * Past this, a user agent names nothing. Each token is tried against every
- * spelling on the list, so the cost of reading one grows with its length,
- * and nothing before the reader bounds it (JSON ingest takes any length);
- * the longest user agent a client on the list writes is a few hundred
- * characters.
+ * Past this, a user agent names nothing. Each token is looked up on the list,
+ * so the cost of reading one grows with its length, and nothing before the
+ * reader bounds it (JSON ingest takes any length); the longest user agent a
+ * client on the list writes is a few hundred characters.
  */
 export const MAX_USER_AGENT = 1_024;
 

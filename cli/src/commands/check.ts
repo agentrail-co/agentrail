@@ -41,6 +41,7 @@ import {
   renderTable,
   terminalSafe,
 } from '../check/report.js';
+import { colorEnabled } from '../color.js';
 import { causeOf, CliError, EXIT, type ExitCode } from '../errors.js';
 import { VERSION } from '../version.js';
 
@@ -90,6 +91,7 @@ Options:
                         artifacts), whatever --format prints.
   --timeout <seconds>   Stop reading after this long. Default ${String(DEFAULT_TIMEOUT_SECONDS)}.
   --no-color            No ANSI colors (also NO_COLOR=1, or when not a terminal).
+  --quiet               Suppress the progress line on stderr.
   --browser             Not available yet: see the message it prints.
   -h, --help            Show this help.
 
@@ -134,6 +136,7 @@ interface Options {
   readonly jsonFile: string | undefined;
   readonly timeoutSeconds: number;
   readonly color: boolean;
+  readonly quiet: boolean;
 }
 
 function usage(message: string): CliError {
@@ -188,6 +191,7 @@ function parseOptions(
         'json-file': { type: 'string' },
         timeout: { type: 'string' },
         'no-color': { type: 'boolean' },
+        quiet: { type: 'boolean' },
         browser: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -232,11 +236,10 @@ function parseOptions(
       3600,
     ),
     color:
-      values['no-color'] !== true &&
-      !io.env.NO_COLOR &&
-      io.stdout.isTTY &&
+      colorEnabled(io.env, values['no-color'] === true, io.stdout.isTTY) &&
       format === 'table' &&
       !fixPromptOnly,
+    quiet: values.quiet === true,
   };
 }
 
@@ -363,7 +366,7 @@ async function check(io: CheckIo, argv: readonly string[]): Promise<ExitCode> {
       ? undefined
       : await baselineFrom(options.baseline);
 
-  if (io.stderr.isTTY)
+  if (io.stderr.isTTY && !options.quiet)
     io.stderr.write(
       `Checking ${website.href} (HTTP only, ${options.emulateAgents ? 'emulating agents' : `as ${userAgents.scan}`})…\n`,
     );
@@ -450,7 +453,7 @@ async function check(io: CheckIo, argv: readonly string[]): Promise<ExitCode> {
         );
         break;
     }
-  if (prompt === null)
+  if (prompt === null && !options.quiet)
     io.stderr.write('No counted check fell short: no fix steps to write.\n');
 
   if (comparison !== undefined && comparison.profileMismatch.length > 0)

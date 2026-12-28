@@ -11,7 +11,7 @@ import {
   type ObservedJourneyView,
   type ObservedStep,
 } from './journey-view';
-import { actorName } from './present';
+import { actorName, namedSteps } from './present';
 import { SurfaceGlyph } from './parts';
 import {
   SpanTimeline,
@@ -89,7 +89,11 @@ export function journeyTrace(
     status: statusOf(view.steps),
     startMs: 0,
     endMs: Math.max(0, view.end - origin),
-    detail: [actor.basis ? journeysCopy.basis(actor.basis) : '', host]
+    detail: [
+      actor.basis ? journeysCopy.basis(actor.basis) : '',
+      namedSteps(view.inspection) ?? '',
+      host,
+    ]
       .filter((part) => part !== '')
       .join(' · '),
     icon: <Bot aria-hidden="true" className="size-3.5" />,

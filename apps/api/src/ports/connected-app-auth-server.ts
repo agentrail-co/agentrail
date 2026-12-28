@@ -46,13 +46,30 @@ export interface ConnectedAppAccount {
   readonly externalAuthOrgId: string;
 }
 
+/** As many as `connected_app_authorizations.app_name` holds. */
+const MAX_APP_NAME_CHARACTERS = 200;
+
+/**
+ * The name an app gave itself, unchanged, where Agentrail shows or keeps it.
+ * A blank or longer one counts as none. The length is the column's: in
+ * characters, without the spaces around it.
+ */
+export function usableAppName(name: string | undefined): string | undefined {
+  if (name === undefined || name.trim() === '') return undefined;
+  const characters = [...name.replace(/^ +| +$/gu, '')].length;
+  return characters <= MAX_APP_NAME_CHARACTERS ? name : undefined;
+}
+
 /** A pending sign-in behind the approval page. */
 export interface PendingSignIn {
   readonly uid: string;
   readonly clientId: string;
-  /** The name the app gave itself; undefined when it gave none. */
+  /** The name as the app gave it; undefined when it gave none. */
   readonly clientName: string | undefined;
-  /** The host the browser goes back to; null for a device sign-in. */
+  /**
+   * Where the browser goes back to: a host, or an app's own scheme with
+   * whatever follows it; never empty. Null for a device sign-in.
+   */
   readonly returnHost: string | null;
   readonly resource: 'full' | 'read_only';
   /** The code the person confirmed, shown on the approval page. */

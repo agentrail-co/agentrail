@@ -34,7 +34,7 @@ import { aboutLabel, tooltips } from '../../copy/tooltips';
 import { journeysCopy } from './copy';
 import { inspectionCopy as copy } from './inspection-copy';
 import { dateTime, durationLabel } from './format';
-import { ActorMark, ActorSummary, KnownBy } from './parts';
+import { ActorMark, ActorSummary, KnownBy, OthersSeen } from './parts';
 import { entryText, whoBuilt } from './present';
 import {
   buildJourneyView,
@@ -455,6 +455,7 @@ function JourneyHeading({
   onSelect: (id: string) => void;
 }) {
   const { journey, visualization } = view.inspection;
+  const narrative = useMemo(() => journeyNarrative(view), [view]);
   return (
     <div className="flex flex-col gap-4">
       <header data-tour="actor" className="flex min-w-0 items-start gap-3">
@@ -462,9 +463,8 @@ function JourneyHeading({
           <ActorMark actor={journey.actor} className="size-6" />
         </span>
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-semibold">
-            <ActorSummary actor={journey.actor} />
-          </h1>
+          <ActorSummary inspection={view.inspection} />
+          <OthersSeen inspection={view.inspection} />
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex min-w-0 items-center gap-1">
               <span className="truncate font-mono" title={journey.id}>
@@ -493,7 +493,7 @@ function JourneyHeading({
         aria-label={copy.summary}
         className="flex flex-col gap-4 rounded-md border px-5 py-4"
       >
-        <p className="text-sm leading-6">{journeyNarrative(view)}</p>
+        <p className="text-sm leading-6">{narrative}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"

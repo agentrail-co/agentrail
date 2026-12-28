@@ -18,7 +18,7 @@ import { EXIT } from '../src/errors.js';
 import { VERSION } from '../src/version.js';
 import { closedPort, mockSite, type MockSite } from './support/mock-site.js';
 
-function io(env: Record<string, string> = {}) {
+function io(env: Record<string, string> = {}, terminal = false) {
   let out = '';
   let err = '';
   const value: CheckIo = {
@@ -27,13 +27,13 @@ function io(env: Record<string, string> = {}) {
       write: (text) => {
         out += text;
       },
-      isTTY: false,
+      isTTY: terminal,
     },
     stderr: {
       write: (text) => {
         err += text;
       },
-      isTTY: false,
+      isTTY: terminal,
     },
   };
   return { io: value, stdout: () => out, stderr: () => err };
@@ -257,6 +257,43 @@ describe('agentrail check', () => {
     const run = io();
     expect(await runCheck(run.io, ['--help'])).toBe(EXIT.ok);
     expect(run.stdout()).toMatch(/^Usage: agentrail check <url>/u);
+  });
+
+  // Fails if a terminal table stays colored under NO_COLOR or --no-color, or
+  // if a terminal table never colors at all.
+  it('colors a terminal table unless NO_COLOR or --no-color is set', async () => {
+    const colored = io({}, true);
+    expect(await runCheck(colored.io, [site.origin])).toBe(EXIT.ok);
+    expect(colored.stdout()).toMatch(/\u001b\[/u);
+
+    const env = io({ NO_COLOR: '1' }, true);
+    expect(await runCheck(env.io, [site.origin])).toBe(EXIT.ok);
+    expect(env.stdout()).not.toMatch(/\u001b\[/u);
+    expect(env.stderr()).not.toMatch(/\u001b\[/u);
+
+    const flag = io({}, true);
+    expect(await runCheck(flag.io, [site.origin, '--no-color'])).toBe(EXIT.ok);
+    expect(flag.stdout()).not.toMatch(/\u001b\[/u);
+  });
+
+  // Fails if --quiet drops the table or a failure message, or leaves the
+  // progress line on a terminal.
+  it('drops the progress line with --quiet and keeps the report and errors', async () => {
+    const quiet = io({}, true);
+    expect(await runCheck(quiet.io, [site.origin, '--quiet'])).toBe(EXIT.ok);
+    expect(quiet.stderr()).not.toMatch(/Checking /u);
+    expect(quiet.stdout()).toContain(`User-Agent ${HONEST}`);
+
+    const loud = io({}, true);
+    expect(await runCheck(loud.io, [site.origin])).toBe(EXIT.ok);
+    expect(loud.stderr()).toMatch(/Checking /u);
+
+    const below = io({}, true);
+    expect(
+      await runCheck(below.io, [site.origin, '--quiet', '--fail-below', '100']),
+    ).toBe(EXIT.refused);
+    expect(below.stderr()).toMatch(/is below --fail-below 100/u);
+    expect(below.stdout()).toContain(`User-Agent ${HONEST}`);
   });
 });
 

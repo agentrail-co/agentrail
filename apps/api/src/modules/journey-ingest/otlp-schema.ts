@@ -9,10 +9,15 @@ import { z } from 'zod';
 import { integerText } from './otlp-integer.js';
 
 /** OTLP fields can be omitted when they have their protobuf zero value. */
-const text = z
+const wellFormedText = z
   .string()
-  .max(4_096)
   .refine((value) => value.isWellFormed() && !value.includes('\u0000'));
+const text = wellFormedText.max(4_096);
+const spanName = wellFormedText.transform((value) => {
+  if (value.length <= 4_096) return value;
+  const last = value.charCodeAt(4_095);
+  return value.slice(0, last >= 0xd800 && last <= 0xdbff ? 4_095 : 4_096);
+});
 export const otlpTextSchema = text;
 const traceId = z
   .string()
@@ -84,7 +89,10 @@ export const otlpSpanSchema = z.object({
   traceId,
   spanId,
   parentSpanId: z.union([spanId, z.literal('')]).optional(),
-  name: text.min(1),
+  // OTLP allows an empty span name (equivalent to an unknown name), and long
+  // names are cut to 4,096 UTF-16 code units on a character boundary so one
+  // long name does not reject the rest of the export.
+  name: spanName,
   kind: z.number().int().min(0).max(5).default(0),
   startTimeUnixNano: nanos,
   endTimeUnixNano: nanos,

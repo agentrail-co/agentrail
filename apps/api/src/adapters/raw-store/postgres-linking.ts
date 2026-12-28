@@ -66,7 +66,7 @@ export function eventsOfCalls(
   const callIds = input.calls.map(({ id }) => id);
   let query = executor
     .selectFrom('journey_events')
-    .select(['event_id', 'event'])
+    .select(['event_id', 'call_id', 'event'])
     .where('org_id', '=', scope.orgId)
     .where('workspace_id', '=', scope.workspaceId)
     .where('call_id', '=', sql<string>`any(${callIds}::uuid[])`);

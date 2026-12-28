@@ -363,6 +363,30 @@ describe('OTLP journey normalization', () => {
     });
   });
 
+  // Fails if an empty or oversized OTLP span name refuses the export and drops
+  // valid spans beside it, or splits a surrogate pair when cutting.
+  it('accepts empty and oversized span names beside normal spans', () => {
+    const oversized = `${'a'.repeat(4_095)}😀${'b'.repeat(50)}`;
+    const batch = normalizeOtlp({
+      signal: 'traces',
+      request: {
+        resourceSpans: [
+          resource([
+            span(ENTRY, 2, { name: '' }),
+            span(CHILD, 2, { name: oversized }),
+            span('1234567890abcdef', 2, { name: 'GET /orders' }),
+          ]),
+        ],
+      },
+    });
+    expect(batch.spans.map((record) => record.name)).toEqual([
+      '',
+      'a'.repeat(4_095),
+      'GET /orders',
+    ]);
+    expect(batch.spans[1]?.name.isWellFormed()).toBe(true);
+  });
+
   // Fails if malformed IDs/times/service identity reach stored proof input.
   it.each([
     { traceId: '0'.repeat(32) },

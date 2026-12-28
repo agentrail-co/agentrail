@@ -46,13 +46,28 @@ function spellingOf(written: string): Spelling {
   return { words: name.split(' '), versioned };
 }
 
-const BY_USER_AGENT = KNOWN_AGENTS.flatMap((agent) =>
-  agent.userAgent.map((written) => ({ agent, spelling: spellingOf(written) })),
+/** The list's spellings under their first word, in the list's order. */
+const BY_FIRST_WORD = Map.groupBy(
+  KNOWN_AGENTS.flatMap((agent) =>
+    agent.userAgent.map((written) => ({
+      agent,
+      spelling: spellingOf(written),
+    })),
+  ),
+  ({ spelling }) => spelling.words[0],
 );
 
 const BY_CLIENT = new Map(
   KNOWN_AGENTS.flatMap((agent) =>
     agent.clients.map((client) => [client.toLowerCase(), agent] as const),
+  ),
+);
+
+const BY_WHOLE_USER_AGENT = new Map(
+  KNOWN_AGENTS.flatMap((agent) =>
+    agent.wholeUserAgent.map(
+      (written) => [written.trim().toLowerCase(), agent] as const,
+    ),
   ),
 );
 
@@ -88,16 +103,22 @@ function matchAt(
 
 /**
  * What a user agent names, the highest-ranked where it names several, of the
- * kinds asked for (all of them unless told); null where it names none.
+ * kinds asked for (all of them unless told); null where it names none. One
+ * the list gives whole names that entry alone, whatever its tokens name.
  */
 export function agentOfUserAgent(
   userAgent: string | null,
   kinds?: readonly KnownAgent['type'][],
 ): Named | null {
+  const whole = BY_WHOLE_USER_AGENT.get((userAgent ?? '').trim().toLowerCase());
+  if (whole !== undefined)
+    return kinds === undefined || kinds.includes(whole.type)
+      ? { agent: whole, version: null }
+      : null;
   const tokens = productTokensOf(userAgent);
   let best: Named | null = null;
-  for (let index = 0; index < tokens.length; index += 1)
-    for (const { agent, spelling } of BY_USER_AGENT) {
+  for (const [index, { name }] of tokens.entries())
+    for (const { agent, spelling } of BY_FIRST_WORD.get(name) ?? []) {
       if (kinds !== undefined && !kinds.includes(agent.type)) continue;
       const found = matchAt(tokens, index, spelling);
       if (

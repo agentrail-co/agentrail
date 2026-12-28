@@ -128,6 +128,9 @@ just `agentrail`: it belongs to someone else.
   default workspace. `agentrail workspace current` shows which, and why.
 - **Output.** A table in a terminal; JSON when output is not a terminal, with
   `--json`, or inside a coding agent. Data goes to stdout, messages to stderr.
+  `NO_COLOR` and `--no-color` turn off ANSI color on every command.
+  `--quiet` drops progress and status lines on stderr and keeps stdout and
+  error messages.
 - **Agents.** Without a terminal, `agentrail login` prints the sign-in URL
   and code as JSON; run it again once the person has confirmed the code.
 - **Coding agents.** `agentrail agent setup` installs the Agentrail skill and

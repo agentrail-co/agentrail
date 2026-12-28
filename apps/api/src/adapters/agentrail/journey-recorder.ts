@@ -14,6 +14,7 @@ import {
   newSpanId,
   newTraceId,
   parseTraceparent,
+  type AgentrailEvent,
   type Collector,
 } from 'agentrail-core';
 
@@ -32,6 +33,14 @@ const SEND_DEADLINE_MS = 25_000;
 
 /** How long one consent or MCP sitting's UTC day bucket runs before the next begins. */
 const SESSION_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * An event as `agentrail-core` types one to send. Its type lists the
+ * `session.source`s the published edge writes; the collector takes this API's
+ * `consent` and `mcp` as well (`ingestEventSchema`), and the event is sent as
+ * it is.
+ */
+const asSdkEvent = (event: IngestEvent) => event as AgentrailEvent;
 
 export interface AgentrailJourneyRecorderOptions {
   /** The collector's origin: this API process's own address. */
@@ -345,13 +354,13 @@ export function createAgentrailJourneyRecorder(
   return {
     async record(request) {
       const [ready, event] = await Promise.all([collector, eventOf(request)]);
-      await ready.send(event, request.end + SEND_DEADLINE_MS);
+      await ready.send(asSdkEvent(event), request.end + SEND_DEADLINE_MS);
     },
     async recordAuth(auth) {
       // From now, not from when it happened: WorkOS may deliver it late.
       const deadline = Date.now() + SEND_DEADLINE_MS;
       const [ready, event] = await Promise.all([collector, authEventOf(auth)]);
-      await ready.send(event, deadline);
+      await ready.send(asSdkEvent(event), deadline);
     },
   };
 }

@@ -1,6 +1,9 @@
 export const connectCopy = {
   pageTitle: 'Connect an app',
-  title: (app: string | null) => (app ? `Connect ${app}` : 'Connect an app'),
+  /** Each is followed by the app's name. */
+  titleBefore: 'Connect an app calling itself',
+  terminalTitleBefore: 'Connect',
+  nameUnchecked: 'The app chose this name. Agentrail has not checked it.',
   description:
     'It acts as you in the organization you choose, as far as your role allows.',
   access: 'Access',
@@ -10,6 +13,8 @@ export const connectCopy = {
     read_only: 'It can only read. Nothing it does changes your workspace.',
   },
   returnsTo: 'Returns to',
+  returnsToThisComputer:
+    'An app on this computer. Connect only if you just started this sign-in there.',
   code: 'Code',
   codeHint: 'Check that this is the code your terminal shows.',
   cliSwitch:

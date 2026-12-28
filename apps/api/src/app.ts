@@ -1880,6 +1880,7 @@ export async function buildApp({
     );
   const app = Fastify({
     loggerInstance: logger,
+    requestTimeout: REQUEST_RECEIVE_TIMEOUT_MS,
     // Shadow drains requests and then its loopback exports in preClose.
     // Its admission hook rejects ordinary traffic throughout that drain.
     return503OnClosing: shadowJourneyRecorder === undefined,
@@ -2819,6 +2820,12 @@ function captureObserverOf(
     );
   return composing[0]?.captureObserver?.(context) ?? {};
 }
+
+/**
+ * Longest a client may take to send one whole request; never limits a response.
+ * Keep it at or above Node's 60 s headersTimeout: Node swaps the two when lower.
+ */
+export const REQUEST_RECEIVE_TIMEOUT_MS = 120_000;
 
 export { ORDINARY_ROUTE_DEADLINE_MS };
 

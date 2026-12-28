@@ -195,6 +195,12 @@ export const JOURNEY_LOCATION_HEADER = 'x-argus-journey-location';
  * joins read.
  */
 export const JOURNEY_NESTED_CALL_HEADER = 'x-argus-journey-nested-call';
+/**
+ * Opt in to an inspection's `attribution`: the agents seen on steps not
+ * proven to its anchor, and whether its sign-in is proven; an older strict
+ * reader receives the inspection without it.
+ */
+export const JOURNEY_ATTRIBUTION_HEADER = 'x-argus-journey-attribution';
 export const journeyReadHeadersSchema = z
   .object({
     [JOURNEY_DIAGNOSTICS_HEADER]: z.literal('true').optional(),
@@ -207,6 +213,7 @@ export const journeyReadHeadersSchema = z
     [JOURNEY_SCRIPTED_INPUT_HEADER]: z.literal('true').optional(),
     [JOURNEY_LOCATION_HEADER]: z.literal('true').optional(),
     [JOURNEY_NESTED_CALL_HEADER]: z.literal('true').optional(),
+    [JOURNEY_ATTRIBUTION_HEADER]: z.literal('true').optional(),
   })
   .loose();
 

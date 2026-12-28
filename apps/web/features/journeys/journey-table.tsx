@@ -30,7 +30,7 @@ import { aboutLabel, tooltips } from '../../copy/tooltips';
 import { journeysCopy as copy } from './copy';
 import { dateTime, placeOf, timeAgo } from './format';
 import { ActorMark, SurfaceGlyph } from './parts';
-import { actorName } from './present';
+import { actorName, isIdentified } from './present';
 
 const COLUMNS = 6;
 
@@ -167,11 +167,21 @@ function JourneyRow({
     journey.actor.basis === null
       ? copy.notIdentified
       : copy.basis(journey.actor.basis);
+  // The list is not told which steps a name or a sign-in was read from. An
+  // ambiguous step reads so whatever joins it, so `verified` counts the name's
+  // steps only where there is none.
+  const everyStepProven = journey.inferred + journey.ambiguous === 0;
+  const onSteps =
+    isIdentified(journey.actor) &&
+    journey.inferred > 0 &&
+    journey.ambiguous === 0
+      ? copy.onSteps(journey.verified, journey.steps)
+      : null;
   const place = placeOf(journey.location);
   const surfaceItems = journey.surfaces.map((surface) => ({
     surface,
     label:
-      surface === 'auth' && journey.actor.signedIn
+      surface === 'auth' && journey.actor.signedIn && everyStepProven
         ? copy.signedInOn(site)
         : copy.surfaceLabel(surface),
   }));
@@ -194,12 +204,21 @@ function JourneyRow({
               className="flex min-w-0 items-center gap-3 text-left"
             >
               <ActorMark actor={journey.actor} />
-              <span className="flex min-w-0 flex-col">
+              <span className="flex min-w-0 flex-col max-xl:min-w-44">
                 <span className="truncate text-sm leading-5 font-medium">
                   {name}
                 </span>
-                <span className="truncate text-xs leading-[17px] font-normal text-[var(--color-text-tertiary)]">
-                  {host === null ? basis : `${basis} · ${host}`}
+                <span className="flex overflow-hidden text-xs leading-[17px] font-normal whitespace-nowrap text-[var(--color-text-tertiary)]">
+                  <span className="shrink-0">
+                    {onSteps === null ? basis : `${basis} · ${onSteps}`}
+                  </span>
+                  {/* Where the table is short of room the host asks for none
+                      of its own, so it is cut and the count never is. */}
+                  {host === null ? null : (
+                    <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre max-xl:w-0 max-xl:grow">
+                      {` · ${host}`}
+                    </span>
+                  )}
                 </span>
               </span>
             </Link>

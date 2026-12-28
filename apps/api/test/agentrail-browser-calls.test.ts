@@ -2,7 +2,10 @@
 import { start } from 'agentrail-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { journeyBrowserCallSchema } from '../src/modules/journey-ingest/schema.js';
+import {
+  journeyBrowserCallSchema,
+  withoutUnknownFields,
+} from '../src/modules/journey-ingest/schema.js';
 
 const KEY = `ajp_${'k'.repeat(43)}`;
 const COLLECTOR = 'https://collector.example.test/ingest/browser';
@@ -26,6 +29,20 @@ interface Page {
 }
 
 const page = (globalThis as unknown as { window: Page }).window;
+
+/**
+ * A call as `POST /ingest/browser` reads it. This collector issues no actor
+ * token, so a page's ask for one (`trust`) is the one field it may drop.
+ */
+function taken(body: string) {
+  const sent = JSON.parse(body) as { readonly trust?: unknown };
+  const asksForToken = sent.trust !== undefined;
+  const { call, unknownFields } = withoutUnknownFields(
+    journeyBrowserCallSchema,
+  ).parse(sent);
+  expect(unknownFields).toBe(asksForToken ? 1 : 0);
+  return call;
+}
 
 describe('the agentrail-browser GET /agentrail.js serves', () => {
   afterEach(() => {
@@ -74,9 +91,7 @@ describe('the agentrail-browser GET /agentrail.js serves', () => {
       page.document.body.dispatchEvent(event);
     agentrail.stop();
 
-    const calls = bodies.map((body) =>
-      journeyBrowserCallSchema.parse(JSON.parse(body)),
-    );
+    const calls = bodies.map(taken);
     expect(
       new Set(calls.flatMap((call) => call.events.map((event) => event.kind))),
     ).toEqual(new Set(['page.view', 'http.client']));
@@ -111,9 +126,7 @@ describe('the agentrail-browser GET /agentrail.js serves', () => {
     await page.fetch(`${API}/v1/leaderboard`);
     agentrail.stop();
 
-    const events = bodies.flatMap(
-      (body) => journeyBrowserCallSchema.parse(JSON.parse(body)).events,
-    );
+    const events = bodies.flatMap((body) => taken(body).events);
     expect(
       events.find((event) => event.http?.path === '/after-sleep'),
     ).toMatchObject({ kind: 'page.view', start: resumed });

@@ -15,8 +15,20 @@ export function outputMode(runtime: Runtime, json: boolean): OutputMode {
   return json || agent || !runtime.stdout.isTTY ? 'json' : 'table';
 }
 
-/** A message for the person or agent: always stderr, never mixed with data. */
+/**
+ * A status line for the person or agent: always stderr, never mixed with
+ * data. `--quiet` drops these.
+ */
 export function say(runtime: Runtime, message: string): void {
+  if (runtime.quiet || message.length === 0) return;
+  runtime.stderr.write(`${message}\n`);
+}
+
+/**
+ * A line the run still needs with `--quiet`: an error, or a sign-in prompt
+ * the person must see.
+ */
+export function tell(runtime: Runtime, message: string): void {
   if (message.length > 0) runtime.stderr.write(`${message}\n`);
 }
 

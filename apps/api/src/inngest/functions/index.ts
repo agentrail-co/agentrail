@@ -991,6 +991,7 @@ export function createIntegrationFunctions(input: {
 
 import type { LinkingEngine } from '../../ports/linking-engine.js';
 import {
+  JourneyLinkRefusedError,
   createJourneyLinkingService,
   createJourneyRelabelService,
   type SettledPruneReader,
@@ -1005,6 +1006,7 @@ import {
   createJourneyLinkingFunction,
   createJourneyLinkingContinuationFunction,
 } from './journey-linking/link.js';
+import { createJourneyLinkingRecheckFunction } from './journey-linking/recheck.js';
 import { createJourneyLinkingSweepFunction } from './journey-linking/sweep.js';
 import { createRawRetentionService } from '../../modules/raw-retention/index.js';
 import type { QueueBacklogProbe } from '../../ports/queue-backlog-probe.js';
@@ -1139,7 +1141,9 @@ export function createJourneyLinkingFunctions(input: {
     reportFailure: (error) => {
       input.inngest.logger.error(
         { err: error },
-        'Journey linking skipped a call',
+        error instanceof JourneyLinkRefusedError
+          ? 'Journey linking skipped a call'
+          : error.message,
       );
       reportException(input.telemetry, error);
     },
@@ -1176,6 +1180,7 @@ export function createJourneyLinkingFunctions(input: {
       undefined,
       input.alertsDue,
     ),
+    createJourneyLinkingRecheckFunction(input.inngest, linking),
     createJourneyLinkingSweepFunction(input.inngest, linking, input.telemetry),
     createJourneyLinkingRelabelFunction(input.inngest, relabel),
     createJourneyLinkingRelabelAllFunction(input.inngest, relabel),

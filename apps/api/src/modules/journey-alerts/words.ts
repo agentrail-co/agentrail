@@ -197,7 +197,7 @@ export function replayWords(
   }
 }
 
-/** Why no replay runs. */
+/** Why no replay runs; `agent` is null where nobody is named for the stop. */
 export function notPossibleWords(
   reason: NonNullable<JourneyAlertReplay['reason']>,
   agent: string | null,
@@ -206,7 +206,9 @@ export function notPossibleWords(
     case 'no_job':
       return "No job covers this, so there's no replay.";
     case 'agent_not_runnable':
-      return `No replay: ${agent ?? 'this agent'} can't run in simulations yet.`;
+      return agent === null
+        ? "No replay: we don't know which agent stopped here."
+        : `No replay: ${agent} can't run in simulations yet.`;
     case 'model_not_recorded':
       return 'No replay: model not recorded.';
   }

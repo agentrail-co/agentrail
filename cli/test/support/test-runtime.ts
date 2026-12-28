@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { CliSdk } from 'agentrail-cli-sdk';
 import { afterEach } from 'vitest';
 
+import { colorEnabled } from '../../src/color.js';
 import type { Environments } from '../../src/environments.js';
 import { instrument, withHeaders } from '../../src/instrumentation.js';
 import type { Executed, Keychain, Runtime } from '../../src/runtime.js';
@@ -115,6 +116,8 @@ export async function testRuntime(options: {
       isTTY: terminal,
     },
     stdinIsTTY: terminal,
+    quiet: false,
+    color: colorEnabled(env, false, terminal),
     fetch: withHeaders(options.fetch ?? globalThis.fetch, agentrail),
     agentrail,
     keychain: options.keychain ?? memoryKeychain(),

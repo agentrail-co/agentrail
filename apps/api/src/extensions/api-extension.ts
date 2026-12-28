@@ -17,6 +17,7 @@ import type {
 import type { BrandVaultRunCanceller } from '../modules/auth-sync-operations/index.js';
 import type { JourneyIngestService } from '../modules/journey-ingest/index.js';
 import type { CaptureObserver } from '../ports/capture-observer.js';
+import type { ConnectedAppAuthServer } from '../ports/connected-app-auth-server.js';
 import type { JourneysService } from '../modules/journey-linking/index.js';
 import type { NotificationService } from '../modules/notifications/service.js';
 import type {
@@ -120,6 +121,12 @@ export interface ApiServices {
   readonly readiness: ReadinessModuleOptions | undefined;
   readonly agentJourneys: AgentJourneyServices | undefined;
   readonly agentAccess: AgentAccessService;
+  /**
+   * Agentrail's own sign-in server for MCP hosts and the CLI, where it is
+   * configured: extensions share it to inspect issued connected-app tokens.
+   */
+  readonly connectedAppAuth:
+    Pick<ConnectedAppAuthServer, 'accessToken'> | undefined;
   readonly notifications: NotificationService;
   readonly customerJourneys: JourneysService;
   /** The collector's service: how a server secret key names its source. */

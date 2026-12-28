@@ -147,6 +147,7 @@ mozilla.org # Public service or documentation reference in outside.ts
 mpp.dev # Public service or documentation reference in templates.ts
 muse.ai # Public agent or crawler reference in known-agents.ts
 nextjs.org # Next.js technical documentation
+no-color.org # The NO_COLOR standard, cited in color.ts
 npmjs.com # Public npm package pages
 npmjs.org # Public service or documentation reference in outside.ts
 o-seznam.cz # Public agent or crawler reference in known-agents.ts

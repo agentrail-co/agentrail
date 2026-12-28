@@ -1,136 +1,30 @@
 import type { DatabaseRuntime } from '@agentrail/db';
-import type { IngestEvent } from '@agentrail/capture-schema';
+import {
+  JOURNEY_ATTRIBUTION_HEADER,
+  journeyInspectionSchema,
+} from '@agentrail/contracts';
+import {
+  serializerCompiler,
+  validatorCompiler,
+} from '@fastify/type-provider-zod';
+import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 
-import { createJourneyLinkingEngine } from '../../src/adapters/journey-linking/journey-linker-engine.js';
-import { pipelineModeCaptureRouting } from '../../src/adapters/raw-store/capture-routing.js';
-import { createJourneyIngestService } from '../../src/modules/journey-ingest/ingest-service.js';
-import { insertSource } from '../../src/modules/journey-ingest/repository.js';
-import { storedSecret } from '../../src/modules/journey-ingest/service.js';
+import { journeysRoutes } from '../../src/modules/journey-linking/journeys-routes.js';
+import { createJourneysService } from '../../src/modules/journey-linking/journeys-service.js';
 import { linkedJourneyDetailSchema } from '../../src/modules/journey-linking/output.js';
-import { createJourneyLinkingService } from '../../src/modules/journey-linking/service.js';
-import { insertActiveOrganizationGraph } from '../support/auth-tenancy-builders.js';
+import { createJourneyReadStore } from '../../src/modules/journey-linking/read-store.js';
 import { withApiDatabaseTestFixture } from '../support/database.js';
+import {
+  edgeEvent,
+  guessingEngine,
+  MINUTE,
+  NOW,
+  workspace,
+} from '../support/journey-linking-workspace.js';
+import { memberContextFor } from '../support/simulation-judging-builders.js';
 
 // Exercise the default journey linker through the database-backed job.
-
-const NOW = new Date('2026-09-22T12:00:00.000Z');
-const MINUTE = 60_000;
-const COMPONENT = {
-  name: '@agentrail/edge',
-  version: '0.1.0',
-  surfaces: ['edge'],
-  hashKeyId: '0123456789abcdef',
-} as const;
-
-/** A workspace with one live edge source, its collector and its linking job. */
-async function workspace(
-  runtime: DatabaseRuntime,
-  name: string,
-  clock: { now: Date },
-) {
-  const graph = await insertActiveOrganizationGraph(runtime.db, {
-    userExternalAuthId: `external-deterministic-${name}`,
-    orgExternalAuthId: `external-deterministic-${name}-org`,
-  });
-  const scope = {
-    orgId: graph.organization.id,
-    workspaceId: graph.workspace.id,
-  };
-  const row = await insertSource(runtime.db, {
-    ...scope,
-    kind: 'edge',
-    label: 'www edge',
-    ...storedSecret('edge', `ajs_${name.padEnd(43, 'x')}`),
-    createdBy: graph.user.id,
-    now: clock.now,
-  });
-  const source = {
-    ...scope,
-    sourceId: row.id,
-    kind: row.kind,
-    payloadCapture: false,
-  };
-  const ingest = createJourneyIngestService({
-    routing: pipelineModeCaptureRouting,
-    observeAccepted: () => undefined,
-    observeNotification: () => undefined,
-    database: runtime.db,
-    linkRequests: { eventsArrived: () => Promise.resolve() },
-    reportFailure: (error) => {
-      throw error;
-    },
-    now: () => clock.now,
-  });
-  const linking = createJourneyLinkingService({
-    reportFailure: (error) => {
-      throw error;
-    },
-    database: runtime.db,
-    engine: createJourneyLinkingEngine(),
-    now: () => clock.now,
-  });
-  const send = (events: readonly IngestEvent[]) =>
-    ingest.ingest(
-      source,
-      {
-        component: { ...COMPONENT, surfaces: [...COMPONENT.surfaces] },
-        events: [...events],
-      },
-      0,
-    );
-  return { scope, send, linking };
-}
-
-/**
- * One request our edge saw. Every one comes from the same address with the
- * same User-Agent, so nothing but the session can tell two journeys apart.
- */
-function edgeEvent(id: string, start: number, session: string): IngestEvent {
-  return {
-    schemaVersion: 1,
-    id,
-    surface: 'edge',
-    kind: 'http.request',
-    start,
-    end: start + 12.5,
-    clock: 'edge',
-    emittedBy: 'argus',
-    resource: { serviceName: 'www', serviceInstanceId: null },
-    span: null,
-    session: { id: session, previousId: null },
-    http: {
-      method: 'GET',
-      host: 'www.example.com',
-      path: `/${id}`,
-      status: 200,
-      location: null,
-      contentType: 'text/html',
-      linksOut: [],
-      requestBytes: null,
-      responseBytes: null,
-      tool: null,
-    },
-    actor: {
-      egress: 'egress-hash-1',
-      userAgent: 'Claude-User',
-      client: null,
-      clientVersion: null,
-      protocol: null,
-      accept: null,
-      fetchMetadata: null,
-      network: null,
-      signature: null,
-      verifiedBot: null,
-      transport: null,
-    },
-    principal: null,
-    registration: null,
-    markers: { served: [], seen: [] },
-    content: null,
-    redactions: [],
-  };
-}
 
 /** The workspace's journeys with their members, in id order. */
 async function journeysOf(
@@ -281,5 +175,89 @@ describe('the linking job on Core’s journey linker', () => {
       },
       { maxConnections: 2 },
     );
+  });
+
+  // Fails if someone stops reading a guessed journey's stored detail and
+  // events for its page, sends the page's new field to a reader that did not
+  // ask (an older web app parses strictly and would refuse the journey), or
+  // reads the whole journey for that reader, or one of proven steps alone.
+  it('names the agent a guess brought into a journey, to a reader that asks', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const { graph, scope, send, linking } = await workspace(
+        runtime,
+        'guessed',
+        { now: NOW },
+        guessingEngine(),
+      );
+      const at = NOW.getTime() - 5 * MINUTE;
+      const [claude, codex] = ['claude-code/2.0.0', 'codex-mcp-client/0.166.0'];
+      await send([
+        edgeEvent('a-1', at, 'session-a', claude),
+        edgeEvent('b-1', at + 1_000, 'session-b', codex),
+        edgeEvent('b-2', at + 2_000, 'session-b', 'Mozilla/5.0'),
+        edgeEvent('c-1', at + 3_000, 'session-c', codex),
+        edgeEvent('c-2', at + 4_000, 'session-c', codex),
+      ]);
+      await linking.link(scope);
+
+      const store = createJourneyReadStore({ database: runtime.db });
+      const readWhole: string[] = [];
+      const app = Fastify();
+      app.setValidatorCompiler(validatorCompiler);
+      app.setSerializerCompiler(serializerCompiler);
+      app.decorate('requireOrganizationMember', (request) => {
+        request.organizationContext = memberContextFor(graph);
+        return Promise.resolve();
+      });
+      await app.register(journeysRoutes, {
+        journeys: createJourneysService({
+          database: runtime.db,
+          readStore: {
+            ...store,
+            findJourneyDetail: (executor, within, journeyId) => {
+              readWhole.push(journeyId);
+              return store.findJourneyDetail(executor, within, journeyId);
+            },
+          },
+        }),
+      });
+      const read = async (
+        headers: Record<string, string>,
+        journeyId = 'journey:a-1',
+      ) => {
+        const response = await app.inject({
+          url: `/v1/workspaces/${scope.workspaceId}/journeys/${journeyId}/inspection`,
+          headers,
+        });
+        return journeyInspectionSchema.parse(response.json());
+      };
+      try {
+        const asked = await read({ [JOURNEY_ATTRIBUTION_HEADER]: 'true' });
+        expect(asked.journey).toMatchObject({
+          actor: { name: 'Claude Code' },
+          steps: 3,
+          verified: 1,
+          inferred: 2,
+        });
+        expect(asked.attribution).toEqual({
+          steps: 1,
+          otherAgents: [{ name: 'Codex', basis: 'declared', steps: 2 }],
+          signedIn: null,
+        });
+        expect(await read({})).not.toHaveProperty('attribution');
+        const whole = await read(
+          { [JOURNEY_ATTRIBUTION_HEADER]: 'true' },
+          'journey:c-1',
+        );
+        expect(whole.attribution).toEqual({
+          steps: 2,
+          otherAgents: [],
+          signedIn: null,
+        });
+        expect(readWhole).toEqual(['journey:a-1']);
+      } finally {
+        await app.close();
+      }
+    });
   });
 });

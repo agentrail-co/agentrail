@@ -37,7 +37,7 @@
     "content-disposition": "2.0.1",
     "graphql": "16.13.1",
     "mdast-util-from-markdown": "2.0.3",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "saxes": "6.0.0",
     "yaml": "2.9.0",
     "zod": "4.6.7"
