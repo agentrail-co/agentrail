@@ -85,6 +85,7 @@ jobs:
       - run: pnpm test
       - run: pnpm verify:notice
       - run: pnpm check:catalog-docs
+      - run: pnpm check:spec-docs
       # The node:test files beside the scripts (vitest runs the *.test.mts).
       - run: node --test scripts/verify-notice.test.mjs scripts/check-public-hygiene.test.mjs
       - run: node scripts/check-public-hygiene.mjs

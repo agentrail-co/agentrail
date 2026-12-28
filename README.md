@@ -293,6 +293,8 @@ Self-hosted Core track (Docker Compose, Apache-2.0):
 <!-- readiness-counts:end -->
 <!-- prettier-ignore-end -->
 
+The specifications behind the checks, and the version of each, are listed in [Specification versions](./docs/specification-versions.md).
+
 Scoring weights and caps live in [`packages/agent-readiness/src/domain/score.ts`](./packages/agent-readiness/src/domain/score.ts); changes to scored checks or weights go through an [RFC](./rfcs/) (see [GOVERNANCE.md](./GOVERNANCE.md)).
 
 ---
@@ -378,7 +380,7 @@ node cli/dist/cli.js check http://127.0.0.1:4321       # run your local CLI buil
 pnpm scaffold:check <family> <check-id>                # stub a check + 5 synthetic cases
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the DCO sign-off (`git commit -s`) and CI checks (`pnpm lint`, `pnpm typecheck`, `pnpm verify:notice`, `pnpm check:catalog-docs`, `pnpm e2e:packed`).
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the DCO sign-off (`git commit -s`) and CI checks (`pnpm lint`, `pnpm typecheck`, `pnpm verify:notice`, `pnpm check:catalog-docs`, `pnpm check:spec-docs`, `pnpm e2e:packed`).
 
 **Open `good first issue` picks:** [`--format junit` (#8)](https://github.com/agentrail-co/agentrail/issues/8) · [GitLab CI & CircleCI recipes (#9)](https://github.com/agentrail-co/agentrail/issues/9) · [Docs framework recipes (#11)](https://github.com/agentrail-co/agentrail/issues/11) · [`agentrail explain <check-id>` (#12)](https://github.com/agentrail-co/agentrail/issues/12) · [`NO_COLOR` & `--quiet` (#13)](https://github.com/agentrail-co/agentrail/issues/13) · [Windows packed-CLI CI (#14)](https://github.com/agentrail-co/agentrail/issues/14) · [Generated spec-version page (#15)](https://github.com/agentrail-co/agentrail/issues/15) · [Browse all](https://github.com/agentrail-co/agentrail/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 

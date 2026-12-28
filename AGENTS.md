@@ -24,9 +24,10 @@ Development and review happen here. To run Core from the repository root, see
 - `pnpm install`, then `pnpm build` (Core and the CLI bundle), `pnpm lint`, `pnpm typecheck`, `pnpm test`.
 - One package: `pnpm --filter <name> test` (`agentrail-cli`,
   `@agentrail/agent-readiness`, …); one file: `pnpm --filter agentrail-cli exec vitest run test/check.test.ts`.
-- `pnpm verify:notice` and `pnpm check:catalog-docs` (`--write` regenerates
-  the README table); `pnpm e2e:packed` packs and installs the CLI and runs it
-  against a mock with every network attempt recorded.
+- `pnpm verify:notice`, `pnpm check:catalog-docs` (`--write` regenerates the
+  README table) and `pnpm check:spec-docs` (`--write` regenerates
+  `docs/specification-versions.md`); `pnpm e2e:packed` packs and installs the
+  CLI and runs it against a mock with every network attempt recorded.
 - Node 24 for development (`.node-version`); the CLI supports Node 22.12.0 or newer.
 
 ## Rules no machine can check

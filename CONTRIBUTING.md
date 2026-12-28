@@ -14,7 +14,7 @@ node examples/demo-site/server.mjs &
 node cli/dist/cli.js check http://127.0.0.1:4321
 ```
 
-The readiness and CLI checks use synthetic fixtures. `pnpm lint`, `pnpm typecheck`, `pnpm verify:notice`, and `pnpm check:catalog-docs` are the rest of CI; `pnpm e2e:packed` packs the CLI, installs it in an empty directory, and runs it against a mock with every network attempt recorded.
+The readiness and CLI checks use synthetic fixtures. `pnpm lint`, `pnpm typecheck`, `pnpm verify:notice`, `pnpm check:catalog-docs`, and `pnpm check:spec-docs` are the rest of CI; `pnpm e2e:packed` packs the CLI, installs it in an empty directory, and runs it against a mock with every network attempt recorded.
 
 ## Ways to contribute
 

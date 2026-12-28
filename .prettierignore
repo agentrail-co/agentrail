@@ -17,6 +17,8 @@ patches/
 **/migration-dist/**
 **/next-env.d.ts
 **/test/fixtures/**
+# Written by scripts/check-spec-docs.mts.
+docs/specification-versions.md
 apps/api/openapi.json
 apps/api/agent-tools.json
 apps/api/sdk-contract.json
