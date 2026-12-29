@@ -35,7 +35,6 @@ export function createScenarioToolHandlers(
           await workspaceOf(context, input),
           query,
         ),
-        true,
       );
     },
     async simulations_get_scenario(context, input) {
@@ -52,7 +51,6 @@ export function createScenarioToolHandlers(
               ...(cursor === undefined ? {} : { cursor }),
             },
           ),
-          true,
         );
       }
       return result(
@@ -62,7 +60,6 @@ export function createScenarioToolHandlers(
           await workspaceOf(context, input),
           required(input, 'scenarioId'),
         ),
-        true,
       );
     },
     async simulations_get_scenario_options(context, input) {
@@ -72,7 +69,6 @@ export function createScenarioToolHandlers(
           context,
           await workspaceOf(context, input),
         ),
-        true,
       );
     },
     async simulations_create_scenario(context, input) {
@@ -83,7 +79,6 @@ export function createScenarioToolHandlers(
           await workspaceOf(context, input),
           bodyOf(scenarioWriteRequestSchema, input),
         ),
-        true,
       );
     },
     async simulations_update_scenario(context, input) {
@@ -95,7 +90,6 @@ export function createScenarioToolHandlers(
           required(input, 'scenarioId'),
           bodyOf(scenarioUpdateRequestSchema, input),
         ),
-        true,
       );
     },
   };

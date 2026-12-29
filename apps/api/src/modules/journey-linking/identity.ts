@@ -14,6 +14,7 @@ import {
   AGENT_KINDS,
   agentNamed,
   agentOfCliAgent,
+  agentOfClient,
   agentOfClientId,
   agentOfUserAgent,
   operatorOf,
@@ -336,6 +337,152 @@ function otherThan(checked: string, read: JourneyBehaviour): string | null {
 }
 
 /**
+ * Harnesses whose MCP clients set their own user agent and have measured wire
+ * rows: a generic HTTP library (`Python-urllib`, `node`, `Go-http-client`, …)
+ * declaring one of them while matching no wire row contradicts the claim.
+ */
+const WIRE_MEASURED_HARNESSES: ReadonlySet<string> = new Set([
+  'Antigravity',
+  'Claude Code',
+  'Codex',
+  'OpenCode',
+]);
+
+const DESKTOP_BROWSER_UA_RE = /(?:Chrome|Firefox|Safari|Edg)\//iu;
+const SEC_FETCH_HEADERS: ReadonlySet<string> = new Set([
+  'sec-fetch-site',
+  'sec-fetch-mode',
+  'sec-fetch-dest',
+]);
+
+function hasSecFetch(step: ActorStep): boolean {
+  if (step.actor.fetchMetadata !== null) return true;
+  const names = step.actor.transport?.headerNames;
+  if (names === undefined) return false;
+  return names
+    .split(',')
+    .some((name) => SEC_FETCH_HEADERS.has(name.trim().toLowerCase()));
+}
+
+/**
+ * Whether an edge step claiming a browser-based harness contradicts desktop
+ * browser behaviour on the wire: legacy TLS / IP-literal SNI / ALPN=00 without
+ * `Sec-Fetch-*`, or an edge request with captured headers that sent no
+ * `Sec-Fetch-*` header at all.
+ */
+function browserHarnessEdgeContradicted(step: ActorStep): boolean {
+  if (step.surface !== 'edge') return false;
+  const ja4 = step.actor.network?.ja4 ?? null;
+  let alpn = '';
+  if (ja4 !== null && ja4.length >= 10) {
+    const tlsVersion = ja4.slice(0, 3).toLowerCase();
+    const sniIndicator = ja4.charAt(3).toLowerCase();
+    alpn = ja4.slice(8, 10).toLowerCase();
+    if (tlsVersion === 't10' || tlsVersion === 't11' || sniIndicator === 'i')
+      return true;
+  }
+  // Any non-OPTIONS edge step (or an ALPN=00 OPTIONS step) with captured
+  // headers that sent no Sec-Fetch-* contradicts a modern desktop browser.
+  return (
+    (step.method !== 'OPTIONS' || alpn === '00') &&
+    step.actor.transport !== null &&
+    !hasSecFetch(step)
+  );
+}
+
+/**
+ * Hard behavioural contradiction for a declared-only harness:
+ *
+ * 1. An MCP `POST` declares the harness via `clientInfo` with no wire match,
+ *    while every such call carries `curl`, a generic HTTP library (for
+ *    wire-measured harnesses), or a stock desktop browser user agent.
+ * 2. Every edge step declaring a browser-based harness UA contradicts desktop
+ *    browser TLS JA4 or omits `Sec-Fetch-*` when headers were captured.
+ * 3. Every step declaring a non-browser programmatic/CLI harness UA behaves
+ *    like an interactive web browser (`Sec-Fetch-Mode: navigate` +
+ *    `Sec-Fetch-Dest: document`, or `driver === 'person'`).
+ *
+ * Returns a plain label describing what the calls behaved like, or null when
+ * no hard contradiction was observed.
+ */
+function declaredContradictionOf(
+  name: string,
+  steps: readonly ActorStep[],
+  read: JourneyBehaviour,
+): string | null {
+  if (checkedName(name, steps)) return null;
+  if (wireOf(read) === 'no_match') {
+    const mcpClientSteps = steps.filter(
+      (step) =>
+        step.surface === 'mcp' &&
+        step.method === 'POST' &&
+        agentOfClient(step.actor.client)?.name === name,
+    );
+    if (mcpClientSteps.length > 0) {
+      const contradictions = mcpClientSteps.map((step) => {
+        const ua = step.actor.userAgent;
+        if (agentOfUserAgent(ua, ['harness'])?.agent.name === name) return null;
+        const library = agentOfUserAgent(ua, ['library'])?.agent.name ?? null;
+        if (library === 'curl') return library;
+        if (library !== null && WIRE_MEASURED_HARNESSES.has(name))
+          return library;
+        if (ua !== null && DESKTOP_BROWSER_UA_RE.test(ua))
+          return 'a web browser';
+        return null;
+      });
+      const first = contradictions[0] ?? null;
+      if (first !== null && contradictions.every((item) => item !== null))
+        return first;
+    }
+  }
+
+  const uaDeclaring = steps.filter(
+    (step) =>
+      agentOfUserAgent(step.actor.userAgent, ['harness'])?.agent.name === name,
+  );
+  if (uaDeclaring.length === 0) return null;
+
+  const nonUaDeclaring = steps.some(
+    (step) =>
+      agentOfCliAgent(step.cli?.agent ?? null)?.name === name ||
+      agentOfClient(step.actor.client)?.name === name,
+  );
+
+  const browserEdgeSteps = uaDeclaring.filter(
+    (step) =>
+      step.surface === 'edge' &&
+      step.actor.userAgent !== null &&
+      DESKTOP_BROWSER_UA_RE.test(step.actor.userAgent),
+  );
+  if (
+    browserEdgeSteps.length > 0 &&
+    !nonUaDeclaring &&
+    browserEdgeSteps.every(browserHarnessEdgeContradicted)
+  )
+    return 'a non-browser client';
+
+  const programmaticSteps = uaDeclaring.filter(
+    (step) =>
+      step.actor.userAgent !== null &&
+      !DESKTOP_BROWSER_UA_RE.test(step.actor.userAgent),
+  );
+  if (
+    programmaticSteps.length > 0 &&
+    programmaticSteps.length === uaDeclaring.length &&
+    !nonUaDeclaring &&
+    programmaticSteps.every(
+      (step) =>
+        (step.actor.fetchMetadata?.mode === 'navigate' &&
+          step.actor.fetchMetadata.dest === 'document') ||
+        step.driver === 'person',
+    )
+  )
+    return 'a web browser';
+
+  return null;
+}
+
+/**
  * Which harness made the calls. A row names the HTTP library that wrote
  * them, measured on one product and one version, so it proves the library,
  * not the product: another client on that library would match it too. A
@@ -343,7 +490,9 @@ function otherThan(checked: string, read: JourneyBehaviour): string | null {
  * is the row's own product or none; a client the list does not know that
  * matches a row is shown by its own name, with the row beside it; a known
  * harness on the other side is a conflict, shown with both names and neither
- * marked as checked. An assistant or a fetcher declared beside a harness is
+ * marked as checked. A declared-only harness whose calls contradict its
+ * category on the wire, TLS JA4, Fetch metadata or browser driver is also a
+ * conflict. An assistant or a fetcher declared beside a harness is
  * no conflict: ChatGPT's connector running Codex is both OpenAI's. Two rows on
  * one journey are mixed, as are two harnesses declared and none observed; a
  * check beside two rows, one of them its own harness's, is mixed too, and a
@@ -375,9 +524,13 @@ function harnessOf(
   const names = [...declared.keys()].sort();
   const [only] = names;
   if (only === undefined) return null;
-  return names.length === 1
-    ? named(only, 'declared')
-    : mixed(names, 'declared');
+  if (names.length === 1) {
+    const contradiction = declaredContradictionOf(only, steps, read);
+    return contradiction === null
+      ? named(only, 'declared')
+      : conflict(only, contradiction, 'observed');
+  }
+  return mixed(names, 'declared');
 }
 
 /** Prefer a behavioural verdict. A declaration needs one consistent name across proven steps. */

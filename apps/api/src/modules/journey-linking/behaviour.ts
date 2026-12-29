@@ -33,6 +33,21 @@ function agrees(declared: string, harness: string): boolean {
 }
 
 /**
+ * Wire rules that older API builds already accept in `storedBehaviourSchema`.
+ * Newer harness rules (`antigravity-mcp*`, `cursor-mcp*`, `opencode-mcp*`) are
+ * still written in full to `detail.identity` (`storedIdentitySchema` is a
+ * `looseObject` and is what `behaviourView` reads), while `detail.behaviour`
+ * omits them so draining tasks during a rolling deploy or a rollback never
+ * fail strict legacy parsing in PostgreSQL or ClickHouse settled rows.
+ */
+const LEGACY_STORED_HARNESS_RULES: ReadonlySet<string> = new Set([
+  'claude-code-mcp',
+  'claude-code-mcp-ordered',
+  'codex-mcp',
+  'codex-mcp-ordered',
+]);
+
+/**
  * A journey's behaviour in the shape an older API reads: the wire's
  * harness, the model, and what the journey declares beside them, from its
  * proven steps.
@@ -47,15 +62,19 @@ export function storedBehaviourOf(
       'A linked journey came back from the linker with no behaviour read.',
     );
   const { harness, model } = read;
+  const legacyHarness =
+    harness !== null && LEGACY_STORED_HARNESS_RULES.has(harness.rule)
+      ? harness
+      : null;
   const name = declaredAgent(actor);
   return {
     harness:
-      harness === null
+      legacyHarness === null
         ? null
         : {
-            name: harness.name,
-            rule: harness.rule,
-            evidenceEventIds: [...harness.evidenceEventIds],
+            name: legacyHarness.name,
+            rule: legacyHarness.rule,
+            evidenceEventIds: [...legacyHarness.evidenceEventIds],
           },
     model,
     declared:
@@ -64,7 +83,8 @@ export function storedBehaviourOf(
         : {
             name,
             verified: checkedName(name, steps),
-            agrees: harness === null ? null : agrees(name, harness.name),
+            agrees:
+              legacyHarness === null ? null : agrees(name, legacyHarness.name),
           },
   };
 }

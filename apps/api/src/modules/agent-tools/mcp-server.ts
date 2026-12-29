@@ -86,6 +86,9 @@ export function failureInvitation(input: {
     : null;
 }
 
+/** MCP result metadata key marking results that may quote third-party text. */
+export const UNTRUSTED_CONTENT_META = 'co.agentrail/untrustedContent';
+
 function toResult(
   outcome: ToolOutcome,
   meta?: Record<string, unknown>,
@@ -208,14 +211,21 @@ export function createAgentMcpServer(input: {
       inputSchema: tool.input,
       annotations: tool.annotations,
     };
-    const meta = tool.view
-      ? { [WEB_APP_URL_META]: input.webAppUrl }
-      : undefined;
+    const meta = {
+      ...(tool.view ? { [WEB_APP_URL_META]: input.webAppUrl } : {}),
+      ...(tool.content === 'third_party'
+        ? { [UNTRUSTED_CONTENT_META]: true }
+        : {}),
+    };
+    const resultMeta = Object.keys(meta).length > 0 ? meta : undefined;
     const call = async (
       args: Record<string, unknown>,
     ): Promise<CallToolResult> => {
       try {
-        return toResult(await runTool(handler, input.context, args), meta);
+        return toResult(
+          await runTool(tool, handler, input.context, args),
+          resultMeta,
+        );
       } catch (error) {
         // A failure is reported once, by the API's error handler like any
         // other, after the MCP exchange.

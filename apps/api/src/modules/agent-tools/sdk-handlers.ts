@@ -5,7 +5,6 @@ import {
   countOf,
   required,
   result,
-  UNTRUSTED_NOTICE,
   workspaceResolver,
   type AgentToolServices,
   type ToolHandler,
@@ -25,10 +24,8 @@ export function createSdkToolHandlers(
       });
       const { snapshot } = plan;
       return result(
-        `Local run ${String(plan.attemptNumber)} of ${snapshot.fullName}: ${countOf(snapshot.services, 'service')} to set up. Report it with sdk_report_local_run. ${UNTRUSTED_NOTICE}`,
+        `Local run ${String(plan.attemptNumber)} of ${snapshot.fullName}: ${countOf(snapshot.services, 'service')} to set up. Report it with sdk_report_local_run.`,
         plan,
-        // Folder, framework and service names come from the repository's files.
-        true,
       );
     },
 

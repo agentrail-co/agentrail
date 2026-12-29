@@ -218,7 +218,7 @@ export function createCatalogAccess(deps: {
       throw new InvariantViolationError(
         `Agent tool ${tool.name} has no handler`,
       );
-    const outcome = await runTool(handler, context, input);
+    const outcome = await runTool(tool, handler, context, input);
     const readable = readableResult(
       outcomeText(
         outcome.kind === 'result'

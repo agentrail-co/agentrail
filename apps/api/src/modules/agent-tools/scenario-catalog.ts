@@ -51,6 +51,7 @@ export const scenarioTools: readonly AgentTool[] = [
       "Lists the workspace scenarios in priority order, then by creation, with each current scenario text, kind, product, optional workflow, its surface (the workflow's surface, its standalone surface tag, any when standalone and untagged, or null for a workflow without a surface), browser setting, required topic, pause and holdout flags and linked tags and agent models. Facet counts cover all matching pages and omit their own filter. simulations_get_scenario reads earlier scenario versions.",
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -79,6 +80,7 @@ export const scenarioTools: readonly AgentTool[] = [
       'Returns the scenario, its pause state and its current text by default. Set view to versions for a page of immutable saved versions and personas, newest first; continue with nextCursor as cursor. Earlier runs keep the scenario version they used.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -102,6 +104,7 @@ export const scenarioTools: readonly AgentTool[] = [
       'Returns products and competitors from the published Brand Vault, live workflows with readiness and reasons, and registered runnable agent models. Use these choices before creating or editing a scenario; topics_list and tags_list supply the other choices.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: true,
     input: z.object({ workspaceId: workspaceField }).strict(),
     covers: ['getScenarioOptions'],
@@ -113,6 +116,7 @@ export const scenarioTools: readonly AgentTool[] = [
       'Creates a scenario and its first version, with one topic and an optional workflow. Returns the saved scenario and its current text. Use simulations_get_scenario_options for product, competitor, workflow and model choices.',
     annotations: CREATES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -129,6 +133,7 @@ export const scenarioTools: readonly AgentTool[] = [
       'Saves the complete scenario definition. A changed scenario text or persona creates an immutable version. baseVersionId and baseState must match the current scenario text and all editable fields or the edit is refused. Returns the saved scenario and its current text.',
     annotations: OVERWRITES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({

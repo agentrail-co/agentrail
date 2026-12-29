@@ -6,7 +6,6 @@ import {
 
 import { NotFoundError } from '../../errors/index.js';
 import {
-  UNTRUSTED_NOTICE,
   countOf,
   error,
   field,
@@ -127,9 +126,8 @@ export function createAgentToolAnalyticsToolHandlers(
         return result(
           payload.state === 'expired'
             ? 'This payload was kept a year and has expired.'
-            : `The captured request and result. ${UNTRUSTED_NOTICE}`,
+            : 'The captured request and result.',
           payload,
-          true,
         );
       } catch (failure: unknown) {
         if (failure instanceof NotFoundError) return error(failure.message);
