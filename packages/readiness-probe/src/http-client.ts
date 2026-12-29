@@ -1,3 +1,4 @@
+import { decodeResponseText } from './charset.js';
 import { decodeMcpResponse } from './protocols/mcp-wire.js';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -257,6 +258,7 @@ function chunkRead(
 async function readAnswer(
   response: Response,
   read: 'page' | 'archive',
+  url: URL,
 ): Promise<Extract<Answer, { location: null }>> {
   const how = chunkRead(response, read);
   if (how === 'download') {
@@ -269,7 +271,7 @@ async function readAnswer(
     ? {
         response,
         location: null,
-        text: new TextDecoder().decode(body.bytes),
+        text: decodeResponseText(body.bytes, response, url),
         bodySha256: body.bodySha256,
         unreadReason: null,
       }
@@ -285,12 +287,13 @@ async function readAnswer(
 /** A final answer's whole body, as text. */
 async function readText(
   response: Response,
+  url: URL,
 ): Promise<Extract<TextAnswer, { location: null }>> {
   const bytes = new Uint8Array(await response.arrayBuffer());
   return {
     response,
     location: null,
-    text: new TextDecoder().decode(bytes),
+    text: decodeResponseText(bytes, response, url),
     bodySha256: createHash('sha256').update(bytes).digest('hex'),
     unreadReason: null,
   };
@@ -372,8 +375,8 @@ async function send(
       // An error answer's body is the site's error page, read as text by
       // every caller.
       return read !== 'text' && response.ok
-        ? await readAnswer(response, read)
-        : await readText(response);
+        ? await readAnswer(response, read, url)
+        : await readText(response, url);
     } catch (error) {
       if (!askAgain(input, answered, retry, error, context)) throw error;
     }
