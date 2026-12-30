@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { xmlText } from '../../domain/xml-text.js';
+
 /**
  * The prompt that writes the company's main product term for the brand
  * search, which searches "<brand> <main product>" ("Mailer Email API").
@@ -68,24 +70,16 @@ const EXAMPLES = [
   ['CrewAI', 'agent orchestration'],
 ] as const;
 
-/** XML text: the characters that would end a tag early are escaped. */
-function escaped(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-}
-
 /** The user message: the homepage first, then the task and the examples. */
 export function productTermMessage(input: {
   readonly company: string;
   readonly title: string;
   readonly text: string;
 }): string {
-  return `<company_name>${escaped(input.company)}</company_name>
-<homepage_title>${escaped(input.title)}</homepage_title>
+  return `<company_name>${xmlText(input.company)}</company_name>
+<homepage_title>${xmlText(input.title)}</homepage_title>
 <homepage_text>
-${escaped(input.text.slice(0, PRODUCT_TERM_TEXT_CHARACTERS))}
+${xmlText(input.text.slice(0, PRODUCT_TERM_TEXT_CHARACTERS))}
 </homepage_text>
 
 <instructions>

@@ -185,6 +185,7 @@ describe('agent tool definitions', () => {
       description: tool.description,
       annotations: tool.annotations,
       role: tool.role,
+      content: tool.content,
       covers: tool.covers,
       ...(tool.view ? { view: tool.view } : {}),
       inputSchema: inputSchemas.get(tool.name),

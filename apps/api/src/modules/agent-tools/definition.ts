@@ -48,6 +48,8 @@ export interface AgentToolAnnotations {
   readonly openWorldHint: boolean;
 }
 
+export type ToolContent = 'workspace' | 'third_party';
+
 /**
  * One operation an agent can perform, defined once for every interface: the
  * MCP server lists it, the CLI runs it, and the in-product assistant can call
@@ -66,6 +68,17 @@ export interface AgentTool {
    * tools its user's current role may use, and the service checks again.
    */
   readonly role: OrganizationRole;
+  /**
+   * Whether the result can quote text from outside the workspace's own team:
+   * a page, an agent, a customer's traffic, or a repository.
+   */
+  readonly content: ToolContent;
+  /**
+   * Optional notice sentence for a `third_party` tool whose own output is
+   * meant to be followed while quoted third-party fields are data. Defaults
+   * to `UNTRUSTED_NOTICE`.
+   */
+  readonly contentNotice?: string;
   /**
    * Whether Ask Agentrail may offer the tool. Setting it is a product
    * decision, like what agents may do at all.

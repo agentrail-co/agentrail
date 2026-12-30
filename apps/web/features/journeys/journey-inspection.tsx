@@ -605,6 +605,11 @@ function JourneyFacts({ view }: { view: ObservedJourneyView }) {
           ) : (
             <span className="flex flex-col gap-1">
               <KnownBy {...built.harness} />
+              {built.wireUnconfirmed ? (
+                <Badge variant="warning" className="self-start">
+                  {journeysCopy.harnessWireUnconfirmed}
+                </Badge>
+              ) : null}
               {[built.version, built.wire].map((line) =>
                 line === null ? null : (
                   <span

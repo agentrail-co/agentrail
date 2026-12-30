@@ -184,7 +184,6 @@ export function createWriteToolHandlers(
           ? `Added ${added} workflow${added === 1 ? '' : 's'} as goals, one per surface. Steps are written once Agentrail has tried the job on each.`
           : `Added ${added} of ${items.length}; the job already had a workflow on the others, returned as they are.`,
         { items },
-        true,
       );
     },
     async evaluations_change_workflow_surface(context, input) {
@@ -199,7 +198,6 @@ export function createWriteToolHandlers(
       return result(
         `Moved the workflow to ${workflow.surface ?? 'its surface'}. Agentrail is trying the job there; its steps are written from that attempt.`,
         workflow,
-        true,
       );
     },
     async evaluations_update_workflow(context, input) {
@@ -211,7 +209,7 @@ export function createWriteToolHandlers(
         },
         bodyOf(workflowUpdateRequestSchema, input),
       );
-      return result('Saved a new definition.', workflow, true);
+      return result('Saved a new definition.', workflow);
     },
     async evaluations_regenerate_workflow(context, input) {
       return result(
@@ -267,10 +265,11 @@ function lastAttemptSentence(
       return 'Its last attempt did the job.';
     case 'located':
       return 'Its last attempt found where the job is done.';
-    case 'stopped':
-      return last.stoppedBy === null
-        ? 'Its last attempt was stopped by the product.'
-        : `Its last attempt was stopped by the product: ${last.stoppedBy}`;
+    case 'stopped': {
+      const quote = last.stoppedBy?.trim();
+      if (!quote) return 'Its last attempt was stopped by the product.';
+      return `Its last attempt was stopped by the product: ${/[.!?]$/u.test(quote) ? quote : `${quote}.`}`;
+    }
     default:
       return 'Its last attempt could not be made on this surface.';
   }

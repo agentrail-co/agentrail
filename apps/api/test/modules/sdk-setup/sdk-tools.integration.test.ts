@@ -8,11 +8,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { OrganizationAccessContext } from '../../../src/access/access-context-service.js';
 import { agentTools } from '../../../src/modules/agent-tools/catalog.js';
-import { createAgentMcpServer } from '../../../src/modules/agent-tools/mcp-server.js';
+import {
+  createAgentMcpServer,
+  UNTRUSTED_CONTENT_META,
+} from '../../../src/modules/agent-tools/mcp-server.js';
 import { createSdkToolHandlers } from '../../../src/modules/agent-tools/sdk-handlers.js';
 import { createOrganizationSwitchService } from '../../../src/modules/organization-switches/index.js';
 import { createSdkSetupLocalRuns } from '../../../src/modules/sdk-setup/index.js';
-import { UNTRUSTED_NOTICE } from '../../../src/modules/agent-tools/tool-kit.js';
 import {
   insertActiveOrganizationGraph,
   workspaceBuilder,
@@ -281,7 +283,14 @@ describe('the sdk tools', () => {
         },
       });
 
-      expect(JSON.stringify(read.content)).toContain(UNTRUSTED_NOTICE);
+      const planTool = agentTools.find(
+        (tool) => tool.name === 'sdk_get_repo_plan',
+      );
+      if (!planTool?.contentNotice) {
+        throw new Error('sdk_get_repo_plan contentNotice is missing');
+      }
+      expect(JSON.stringify(read.content)).toContain(planTool.contentNotice);
+      expect(read._meta).toEqual({ [UNTRUSTED_CONTENT_META]: true });
       expect(reported.isError, JSON.stringify(reported.content)).toBeFalsy();
       expect(reported.structuredContent).toMatchObject({
         attempt: { id: plan.attemptId, status: 'reported', pullRequest: null },

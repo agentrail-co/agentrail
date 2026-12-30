@@ -107,6 +107,20 @@ function wireLine(behaviour: JourneyInspection['behaviour']) {
   return readingLine(behaviour.wireReading);
 }
 
+// Whether a declared harness had readable MCP calls that did not confirm it
+// on the wire (none matched a row, or matching calls were outnumbered).
+function isWireUnconfirmed(behaviour: JourneyInspection['behaviour']): boolean {
+  if (behaviour === null || behaviour.harness?.basis !== 'declared')
+    return false;
+  const state = behaviour.harnessState ?? null;
+  if (state !== null && state.state !== 'named') return false;
+  return (
+    state?.wire === 'no_match' ||
+    behaviour.wireReading?.state === 'no_match' ||
+    behaviour.wireReading?.state === 'outnumbered'
+  );
+}
+
 // Who built the agent, for the journey's header. Nothing read and nothing
 // known are different things: one predates reading it, the other looked. Two
 // harnesses on one journey are a state of their own, never one of the two.
@@ -124,6 +138,7 @@ export function whoBuilt(behaviour: JourneyInspection['behaviour']) {
           : copy.harnessVersions(state.versions),
     mixed: state?.state === 'mixed' ? copy.harnessMixed(state.names) : null,
     wire: wireLine(behaviour),
+    wireUnconfirmed: isWireUnconfirmed(behaviour),
     operator:
       operator === null
         ? null

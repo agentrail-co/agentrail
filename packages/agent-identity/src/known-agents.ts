@@ -165,8 +165,11 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   }),
   /* `name: "Roo Code"`, RooCodeInc/Roo-Code src/services/mcp/McpHub.ts at b867ec9. */
   entry('Roo Code', 'harness', 'Roo Code', { clients: ['Roo Code'] }),
-  /* `{ name: "opencode", … }`, anomalyco/opencode packages/core/src/mcp/client.ts at 38bd737. */
-  entry('OpenCode', 'harness', 'Anomaly', { clients: ['opencode'] }),
+  /* `{ name: "opencode", … }`, anomalyco/opencode packages/core/src/mcp/client.ts at 38bd737; CLI user agent `opencode/latest/<version>/cli` seen in live traffic. */
+  entry('OpenCode', 'harness', 'Anomaly', {
+    userAgent: ['opencode/'],
+    clients: ['opencode'],
+  }),
   /*
    * `name: "openclaw"`, as the OpenClaw client names itself over MCP; its
    * bundled MCP runtime and node host name themselves `openclaw-bundle-mcp`
@@ -184,14 +187,17 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * Closed source: the names Alpic's server logs saw, as Apify's
    * mcp-client-capabilities index publishes them (src/mcp_client_capabilities/
    * mcp-clients.json at 2b28e97), a secondary capture; `cursor-agent` is the
-   * name the Cursor CLI agent sends.
+   * name the Cursor CLI agent sends, and `Cursor` is the `clientInfo` name
+   * Cursor's streamable-HTTP MCP client sends in live traffic. Its Electron
+   * preview browser's `Cursor/` user-agent token stays unlisted so normal
+   * browsing inside the editor is not labelled an agent.
    */
   entry('Cursor', 'harness', 'Anysphere', {
-    clients: ['cursor-vscode', 'cursor-agent'],
+    clients: ['cursor-vscode', 'cursor-agent', 'Cursor'],
   }),
-  /* Antigravity agent harness. */
+  /* Antigravity agent harness: `antigravity-client/<version>` on HTTP/MCP and `antigravity/` on its harness user agent. */
   entry('Antigravity', 'harness', 'Google', {
-    userAgent: ['antigravity/'],
+    userAgent: ['antigravity-client/', 'antigravity/'],
     clients: ['antigravity'],
   }),
   entry('Windsurf', 'harness', 'Cognition', {
@@ -279,6 +285,8 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   entry('Meta AI', 'fetcher', 'Meta', { userAgent: ['meta-externalfetcher'] }),
   /* Mistral, https://docs.mistral.ai/robots: "for user actions in Vibe". */
   entry('Mistral', 'fetcher', 'Mistral', { userAgent: ['MistralAI-User'] }),
+  /* OpenCode web fetch tool, seen in live traffic as `OpenCode-User/1.0`. */
+  entry('OpenCode', 'fetcher', 'Anomaly', { userAgent: ['OpenCode-User'] }),
   /* DuckDuckGo, https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot: real-time fetches for an answer, never training; Cloudflare files it as an AI Assistant. */
   entry('DuckDuckGo Assist', 'fetcher', 'DuckDuckGo', {
     userAgent: ['DuckAssistBot'],

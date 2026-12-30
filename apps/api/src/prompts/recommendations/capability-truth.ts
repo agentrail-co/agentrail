@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { xmlText } from '../../domain/xml-text.js';
 import type { ModelQuestion } from '../../ports/model-client.js';
 
 /** Route B wording and closed schema from the November 25 capability proof benchmark. */
@@ -38,9 +39,6 @@ const SCHEMA = {
   required: ['capability_key', 'reason'],
   additionalProperties: false,
 };
-const esc = (s: string) =>
-  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
 export function capabilityTruthPrompt(
   item: CapabilityTruthPromptInput,
 ): ModelQuestion {
@@ -49,10 +47,10 @@ export function capabilityTruthPrompt(
       const uses = c.commonUses
         .map(
           ({ situation, wants }) =>
-            `      <common_use>${esc(`${situation} (wants: ${wants})`)}</common_use>`,
+            `      <common_use>${xmlText(`${situation} (wants: ${wants})`)}</common_use>`,
         )
         .join('\n');
-      return `    <capability>\n      <key>${esc(c.key)}</key>\n      <job>${esc(c.job)}</job>${uses ? `\n${uses}` : ''}\n    </capability>`;
+      return `    <capability>\n      <key>${xmlText(c.key)}</key>\n      <job>${xmlText(c.job)}</job>${uses ? `\n${uses}` : ''}\n    </capability>`;
     })
     .join('\n');
   return {
@@ -62,6 +60,6 @@ export function capabilityTruthPrompt(
     answerSchema: { name: 'capability_truth', schema: SCHEMA },
     maxTokens: 400,
     system: `${INTRO}\n\n${R_NONE}\n\n${R_COMPARE}`,
-    user: `<product name="${esc(item.productName)}">\n  <capabilities>\n${caps}\n  </capabilities>\n</product>\n\n<ask>\n${esc(item.askText)}\n</ask>\n\nWhich single capability key from the list above directly answers the user's ask, or 'none' if no listed capability answers it? Respond with JSON { "capability_key": "<key>" | "none", "reason": "<brief>" }.`,
+    user: `<product name="${xmlText(item.productName)}">\n  <capabilities>\n${caps}\n  </capabilities>\n</product>\n\n<ask>\n${xmlText(item.askText)}\n</ask>\n\nWhich single capability key from the list above directly answers the user's ask, or 'none' if no listed capability answers it? Respond with JSON { "capability_key": "<key>" | "none", "reason": "<brief>" }.`,
   };
 }

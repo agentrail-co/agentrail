@@ -47,6 +47,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Lists or summarizes linked real-traffic journeys for a workspace. view list (default) returns one numbered page of journeys with actor kind, identity, entry surface, step count, evidence counts and timestamps. view summary returns totals, surface breakdown and the eight most recent matching journeys. Excludes crawlers unless who includes crawler. Read one journey with journeys_get and its ordered steps with journeys_get_steps.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     // Ask Agentrail does not offer it: that needs product approval.
     chat: false,
     input: z
@@ -163,6 +164,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Returns the inspection view of one real-traffic journey: actor identity, behaviour and harness reading, surfaces crossed, and evidence summary. The actor is read from the steps proven to the journey’s anchor, which attribution.steps counts; attribution.otherAgents names the agents seen on steps joined only by inference, with how many steps each took, and attribution.signedIn is inferred where only such steps were signed in. If the journey was merged into another after re-linking, returns movedTo with the target journey ID. Read the ordered steps with journeys_get_steps.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: false,
     input: z
       .object({
@@ -179,6 +181,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Returns one cursor-paged slice of ordered steps in a real-traffic journey: timestamp, surface, HTTP method/path/status, MCP method/tool, CLI command, client, link join reason and confidence, which for an inferred step is the model’s own estimate, not a measured rate.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: false,
     input: z
       .object({
@@ -196,6 +199,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Lists journey alert stops for a workspace over 24h, 7d or 30d: where real-traffic agents started a workflow job and stopped before finishing it (kind job), or stopped on a failed request outside known jobs (kind outside). Returns alert numbers, state, muted flag, tab counts, stopped journey counts vs the previous period, and replay status. Inspect one stop with alerts_get_stop.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: false,
     input: z
       .object({
@@ -224,6 +228,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Returns full details for one journey alert stop: alert number, state, muted flag, stopped journey count, agents affected, finished agents (for job stops), outside request breakdown (for outside stops), error answers, the most recent stopped journey with its last steps, and judged replay explanation when available. List the underlying journeys with alerts_list_stop_journeys.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: false,
     input: z
       .object({
@@ -244,6 +249,7 @@ export const journeysAlertsTools: readonly AgentTool[] = [
       'Returns one cursor-paged slice of real-traffic journeys that stopped at a specific alert stop in the chosen period, newest first. Inspect any returned journeyId with journeys_get and journeys_get_steps.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     chat: false,
     input: z
       .object({

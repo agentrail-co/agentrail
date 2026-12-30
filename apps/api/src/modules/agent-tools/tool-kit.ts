@@ -84,16 +84,14 @@ export interface AgentToolServices {
 }
 
 /**
- * What a tool hands back: a short summary for the model, the structured data,
- * and whether that data quotes agent- or third-party-produced content.
- * A refusal the agent can act on is an error, not an exception.
+ * What a tool hands back: a short summary for the model and the structured
+ * data. A refusal the agent can act on is an error, not an exception.
  */
 export type ToolOutcome =
   | {
       readonly kind: 'result';
       readonly summary: string;
       readonly data: Record<string, unknown>;
-      readonly untrusted?: true;
     }
   | { readonly kind: 'error'; readonly message: string };
 
@@ -102,16 +100,11 @@ export type ToolHandler = (
   input: Record<string, unknown>,
 ) => Promise<ToolOutcome>;
 
-export function result(
-  summary: string,
-  data: object,
-  untrusted?: true,
-): ToolOutcome {
+export function result(summary: string, data: object): ToolOutcome {
   return {
     kind: 'result',
     summary,
     data: data as Record<string, unknown>,
-    ...(untrusted ? { untrusted } : {}),
   };
 }
 

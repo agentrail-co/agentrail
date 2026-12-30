@@ -309,6 +309,7 @@ export const journeysCopy = {
   harnessNotRead:
     'None of its calls could be compared with how known agents write theirs, so only its own word names it',
   harnessAlsoDeclared: 'It also names itself so',
+  harnessWireUnconfirmed: 'Unconfirmed on wire',
   // Why its calls' headers named a harness, or named none.
   wireNotRead:
     'None of its calls could be compared: none recorded both its Accept header and its header names',

@@ -94,10 +94,16 @@ export type JourneyStepJoin = (typeof JOURNEY_STEP_JOINS)[number];
 
 /** The rule that named a journey's harness (the engine's `HARNESS_RULES`). */
 export const JOURNEY_HARNESS_RULES = [
+  'antigravity-mcp',
+  'antigravity-mcp-ordered',
   'claude-code-mcp',
   'claude-code-mcp-ordered',
   'codex-mcp',
   'codex-mcp-ordered',
+  'cursor-mcp',
+  'cursor-mcp-ordered',
+  'opencode-mcp',
+  'opencode-mcp-ordered',
 ] as const;
 export type JourneyHarnessRule = (typeof JOURNEY_HARNESS_RULES)[number];
 
