@@ -119,28 +119,34 @@ export function inspectReferences(
   const documents = new Map<string, ReferenceDocument>([
     [o.finalUrl, { value, observation: o }],
   ]);
-  // An address the scan did not read, looked for once however often it is
-  // referred to.
-  const unobserved = new Set<string>();
+  // Why a file cannot be used (never read, or not a document), found once
+  // however often the description refers to it.
+  const unusable = new Map<string, string>();
   function issue(next: string) {
     if (!reason || next.includes('invalid')) reason = next;
   }
   function load(url: string): ReferenceDocument | undefined {
     const cached = documents.get(url);
     if (cached) return cached;
-    const captured = unobserved.has(url)
-      ? undefined
-      : bundle?.observations.find(
-          (x) => x.finalUrl === url || x.requestedUrl === url,
-        );
+    const known = unusable.get(url);
+    if (known !== undefined) {
+      issue(known);
+      return;
+    }
+    const refuse = (next: string) => {
+      unusable.set(url, next);
+      issue(next);
+    };
+    const captured = bundle?.observations.find(
+      (x) => x.finalUrl === url || x.requestedUrl === url,
+    );
     if (!captured) {
-      unobserved.add(url);
-      issue('openapi.reference_unobserved');
+      refuse('openapi.reference_unobserved');
       return;
     }
     const parsed = document(captured, true);
     if (parsed.reason) {
-      issue(parsed.reason);
+      refuse(parsed.reason);
       return;
     }
     const doc = { value: parsed.value, observation: captured };

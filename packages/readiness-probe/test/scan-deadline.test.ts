@@ -79,7 +79,7 @@ it(
           ['application/xml', sitemap(n)] as const,
         ]),
       ),
-    })(5_000);
+    })(10_000);
 
     const kept = await new CrawlSession(
       [{ id: 'website', kind: 'website', url: `${SITE}/` }],
