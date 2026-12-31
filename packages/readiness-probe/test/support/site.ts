@@ -4,14 +4,17 @@ import { hostedUrlPolicy } from '../../src/url-policy.js';
 
 export const SITE = 'https://example.com';
 
-/** A site answered from memory: a path's type and body, a redirect, or a 404. */
+/**
+ * A site answered from memory: a path's type and body, a redirect, or a 404. An
+ * address on another host is given whole.
+ */
 export function siteOf(
   files: Readonly<Record<string, readonly [string, string]>>,
 ) {
   const network: Network = {
     fetch: (input) => {
       const url = new URL(input instanceof Request ? input.url : input);
-      const file = files[url.pathname];
+      const file = files[url.origin === SITE ? url.pathname : url.href];
       return Promise.resolve(
         file?.[0] === 'redirect'
           ? new Response(null, {

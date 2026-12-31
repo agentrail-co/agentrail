@@ -24,6 +24,8 @@ const sitemap = (paths: readonly string[]) =>
       .join('')}</urlset>`,
   ] as const;
 
+const OTHER = 'https://company.example.com';
+const MOVED = ['/about', '/contact', '/developers', '/pricing'];
 /** What the checks ask for by its address. */
 const ASKED_FOR = [
   '/robots.txt',
@@ -64,17 +66,24 @@ async function scan(limits?: AgentReadinessReadLimits) {
     ],
     '/llms.txt': ['text/plain', '# Example\n'],
     '/openapi.json': ['application/json', OPENAPI],
-    '/about': [
-      'text/html',
-      '<!doctype html><title>About</title><link rel="service-desc" href="/late.json">',
-    ],
-    '/late.json': ['application/json', OPENAPI],
+    // Four of the company pages are on another host, whose robots.txt names a
+    // root file: that file waits before the fifth.
     ...Object.fromEntries(
-      ['/contact', '/developers', '/pricing', '/privacy'].map((path) => [
-        path,
-        ['text/html', '<!doctype html><title>Company</title>'] as const,
+      MOVED.flatMap((path) => [
+        [path, ['redirect', OTHER + path] as const],
+        [
+          OTHER + path,
+          [
+            'text/html',
+            `<!doctype html><title>Company</title><link rel="service-desc" href="${SITE}/late.json">`,
+          ] as const,
+        ],
       ]),
     ),
+    [`${OTHER}/robots.txt`]: ['text/plain', `Schemamap: ${OTHER}/schema.txt\n`],
+    [`${OTHER}/schema.txt`]: ['text/plain', 'schema'],
+    '/privacy': ['text/html', '<!doctype html><title>Privacy</title>'],
+    '/late.json': ['application/json', OPENAPI],
     ...Object.fromEntries(
       redirecting.map((path) => [
         path,

@@ -9,7 +9,7 @@ export class ReadAllowance {
   private pages = 0;
   private evidenceBytes = 0;
   private sitemapUrls = 0;
-  /** Whether a limit left something unread. */
+  /** Whether a limit was met while something was still waiting to be read. */
   reached = false;
 
   constructor(private readonly limits: AgentReadinessReadLimits) {}
