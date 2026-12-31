@@ -64,7 +64,7 @@ async function hasCallReceivedBy(
         .limit(1)
         .executeTakeFirst()
     : await executor
-        .selectFrom(pendingLedgerCalls(executor, [scope]).as('ledger'))
+        .selectFrom(pendingLedgerCalls(executor, scope).as('ledger'))
         .select('ledger.id')
         .where('ledger.received_at', '<=', input.receivedBy)
         .limit(1)

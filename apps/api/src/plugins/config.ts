@@ -133,9 +133,9 @@ export const RAW_LINK_CAPACITY_DEFAULT = 4;
 // of Opus 5's cost per call.
 const SETUP_GENERATION_MODEL_DEFAULT = 'claude-sonnet-5-5';
 const SETUP_GENERATION_MAX_TOKENS_DEFAULT = 16_000;
-// A listed company is scanned again a week after its last scan, unless the
+// A listed company is scanned again 30 days after its last scan, unless the
 // deployment that runs a leaderboard says otherwise.
-export const LEADERBOARD_RESCAN_INTERVAL_DAYS_DEFAULT = 7;
+export const LEADERBOARD_RESCAN_INTERVAL_DAYS_DEFAULT = 30;
 
 /**
  * The three numbers the simulation runtime has, each tunable, each with a safe
