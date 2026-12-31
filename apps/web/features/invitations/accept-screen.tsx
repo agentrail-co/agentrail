@@ -3,8 +3,7 @@ import Link from 'next/link';
 import { PagePanel } from '@agentrail/ui/components/page-panel';
 import { Button } from '@agentrail/ui/components/button';
 import { useTransition } from 'react';
-import { unstable_rethrow } from 'next/navigation';
-import { blockSession, retireSession } from '../../lib/auth/session-events';
+import { endSessionFromBrowser } from '../../lib/auth/sign-out';
 import { invitationChangeAccount } from './actions';
 import { useIdentity } from '../../api/context/queries';
 import { commandCopy } from '../../copy/command';
@@ -32,15 +31,6 @@ export function AcceptInvitationScreen({ token }: { token: string }) {
   const recovering = Boolean(command.operation) || command.uncertain;
   const busy = pending || changingAccount;
   const locked = busy || recovering;
-  async function changeAccount() {
-    blockSession();
-    try {
-      await invitationChangeAccount();
-    } catch (error) {
-      unstable_rethrow(error);
-      retireSession();
-    }
-  }
   const failure = invitationFailure(command.error);
   if (identity.isPending && !locked)
     return <PageLoading presentation="summary" label={copy.loadingIdentity} />;
@@ -80,7 +70,11 @@ export function AcceptInvitationScreen({ token }: { token: string }) {
             variant="link"
             className="h-auto px-0 py-0 text-xs"
             disabled={locked}
-            onClick={() => startAccountChange(changeAccount)}
+            onClick={() =>
+              startAccountChange(() =>
+                endSessionFromBrowser(invitationChangeAccount),
+              )
+            }
           >
             {copy.changeAccount}
           </Button>
