@@ -278,8 +278,14 @@ export const signInServerRoutes: FastifyPluginAsync<
         handler: handOver,
         ...(PAGE_PATHS.has(path)
           ? {
-              errorHandler: (error, _request, reply) => {
+              errorHandler: (error, request, reply) => {
                 if (!(error instanceof RateLimitedError)) throw error;
+                // As the root handler notes it, for the request's log line.
+                request.errorAnswer = {
+                  code: error.code,
+                  name: error.name,
+                  message: error.message,
+                };
                 void pageReply(
                   reply,
                   429,

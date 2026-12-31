@@ -25,16 +25,19 @@ vi.mock('../../lib/analytics/client', () => ({
 vi.mock('../../features/connect/actions', () => ({
   connectSignIn: vi.fn(),
   connectSignUp: vi.fn(),
-  connectChangeAccount: vi.fn(),
+  connectChangeAccount: vi.fn(() => Promise.resolve(true)),
   connectSetUp: vi.fn(),
 }));
 
 let request: ConnectRequest;
 let refusal: ApiError | undefined;
+let answerRefusal: ApiError | undefined;
 
 // The API as the screen reaches it: who is signed in, and what the app asked.
 function api<T>(path: string, schema: z.ZodType<T>) {
   if (refusal) return Promise.reject(refusal);
+  if (answerRefusal && /\/(approve|deny)$/.test(path))
+    return Promise.reject(answerRefusal);
   return Promise.resolve(
     schema.parse(
       path === '/v1/auth/bootstrap'
@@ -98,6 +101,7 @@ afterEach(() => {
   container.remove();
   session.user = { id: 'user' };
   refusal = undefined;
+  answerRefusal = undefined;
 });
 
 // Fails if someone puts the name back in the heading's own text, where
@@ -152,9 +156,10 @@ it.each([
 
 const editor = { name: 'Example Editor', returnHost: '127.0.0.1:8765' };
 
-// Fails if someone lets the server action move the browser to sign-in: the
-// page keeps its JavaScript then, and with it the mark that refuses every
-// request, so the next account is told its session ended.
+// Fails if someone calls the sign-out action from this page directly: the page
+// keeps its JavaScript then, and with it the mark that refuses every request,
+// so the next account is told its session ended. (That the action itself does
+// not redirect is held by actions.test.ts.)
 it('opens sign-in as a new document to use another account', async () => {
   const replace = vi.fn();
   vi.stubGlobal('location', { ...window.location, replace });
@@ -190,4 +195,20 @@ it.each([
   refusal = error;
 
   await renderRequest(editor, undefined, copy.signInDescription);
+});
+
+// Fails if someone leaves a refused answer to the ordinary error, whose
+// sign-in button goes home and loses the approval.
+it('asks for a sign-in that comes back when an answer finds the session ended', async () => {
+  answerRefusal = new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
+  await renderRequest(editor);
+
+  const connect = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === copy.connect,
+  );
+  act(() => connect?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain(copy.signInDescription);
+  });
 });

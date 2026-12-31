@@ -11,8 +11,12 @@ export async function invitationSignUp() {
   if (!(await readInvitation())) redirect(routes.acceptInvitation);
   redirect(routes.signup);
 }
-/** The browser opens sign-in itself (`endSessionFromBrowser`). */
+/**
+ * The browser opens the next page itself (`endSessionFromBrowser`). Once the
+ * invitation's cookie has ended, nobody is signed out for it.
+ */
 export async function invitationChangeAccount() {
-  if (!(await readInvitation())) redirect(routes.acceptInvitation);
+  if (!(await readInvitation())) return false;
   await clearSession();
+  return true;
 }

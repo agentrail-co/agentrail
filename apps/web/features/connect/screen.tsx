@@ -114,6 +114,7 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
   const selected =
     choice ?? (selectable.length === 1 ? selectable[0]?.id : undefined);
   const device = request.userCode !== null;
+  if (sessionEnded(answer.error)) return <ConnectSignInPanel uid={uid} />;
   // A sign-in with a code is the CLI's, or an app the sign-in server's own
   // code page has just named as unchecked. Any other app chose its own name.
   const titleBefore = device ? copy.terminalTitleBefore : copy.titleBefore;

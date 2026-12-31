@@ -75,6 +75,12 @@ function send(ctx: KoaContextWithOIDC, html: string): void {
 
 const CODE_PAGE_TITLE = 'Sign in to the Agentrail CLI';
 
+const ENDING_ERRORS: ReadonlySet<string> = new Set([
+  'invalid_client',
+  'invalid_target',
+  'server_error',
+]);
+
 /** Why the code page is shown again, and whether another code can help. */
 function codeProblemOf(
   ctx: KoaContextWithOIDC,
@@ -91,8 +97,13 @@ function codeProblemOf(
       asksForCode: false,
     };
   }
-  if (out?.error === 'server_error') {
-    return { ...again, text: sentenceOf(out) };
+  // Nothing typed here can help: the app, what it asked for, or we failed.
+  if (out !== undefined && ENDING_ERRORS.has(String(out.error))) {
+    return {
+      heading: 'This sign-in could not continue.',
+      text: `${sentenceOf(out)} Run agentrail login again.`,
+      asksForCode: false,
+    };
   }
   // The page a finished sign-in ended on, opened again.
   if (ctx.oidc.route === 'device_resume') {
