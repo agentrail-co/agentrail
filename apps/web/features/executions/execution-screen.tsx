@@ -81,7 +81,7 @@ import { contactedHosts } from './network-summary';
 import { durationOf, agentLabel } from './format';
 import { RunAgainDialog } from './run-again-dialog';
 import { useDownloadCode } from './use-execution-actions';
-import { useExecutionLink } from './use-execution-link';
+import { executionListSearch } from './filters';
 import { ACTIVITY_KINDS, WebActivity } from './web-activity';
 import { readFailure } from '../../lib/api-error-message';
 
@@ -214,6 +214,7 @@ function useRecordView() {
     [replaceParams],
   );
   return {
+    listHref: routes.executions + executionListSearch(params),
     attempt,
     kinds,
     network,
@@ -241,7 +242,6 @@ function ExecutionPage({
   retry: () => void;
 }) {
   const view = useRecordView();
-  const executionLink = useExecutionLink();
   const going = header.execution.state !== 'ended';
   const attempts = useRunAttempts(header.runId, going);
   // Every read names the attempt shown, so a retry that lands between two
@@ -277,7 +277,7 @@ function ExecutionPage({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Link
-        href={executionLink(routes.executions)}
+        href={view.listHref}
         className="inline-flex w-fit shrink-0 items-center gap-1.5 text-[13px] font-medium text-[var(--color-text-muted-strong)] hover:text-foreground"
       >
         <ChevronLeft aria-hidden="true" className="size-3.5" />

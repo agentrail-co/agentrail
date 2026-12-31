@@ -30,6 +30,8 @@ import {
 } from '@agentrail/ui/components/segmented-control';
 import { cn } from '@agentrail/ui/lib/utils';
 import { routes } from '../../lib/routes';
+import { useLocationSearch } from '../../lib/url-state';
+import { executionListSearch } from './filters';
 import { journeyCopy as copy } from './copy';
 import { secondsLabel } from './format';
 import {
@@ -43,7 +45,6 @@ import { linearSeconds, ScrubPreview } from './journey-scrub-preview';
 import { ACTION_ICONS } from './journey-style';
 import { clock, shortAddress, stepLabel, type Journey } from './journey-view';
 import { REPLAY_SPEEDS, type useReplay } from './use-replay';
-import { useExecutionLink } from './use-execution-link';
 
 // The first axis step that marks the run at most eight times.
 const AXIS_STEPS = [15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -357,7 +358,7 @@ function StepDetail({
   onOpenLog: () => void;
   onStep: (delta: -1 | 1) => void;
 }) {
-  const executionLink = useExecutionLink();
+  const params = useLocationSearch();
   const placed = report.order[index];
   if (placed === undefined) return null;
   const { step, stage } = placed;
@@ -457,7 +458,10 @@ function StepDetail({
         <span className="text-xs text-muted-foreground">{words.keys}</span>
         <Button asChild variant="primary" className="ml-auto h-9">
           <Link
-            href={executionLink(routes.executionStep(runId, step.seq, attempt))}
+            href={
+              routes.executionStep(runId, step.seq, attempt) +
+              executionListSearch(params, '&')
+            }
             scroll={false}
             aria-label={copy.openInLog(step.seq)}
             onClick={onOpenLog}
