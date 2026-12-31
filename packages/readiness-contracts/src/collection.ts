@@ -17,7 +17,8 @@ const time = z.iso.datetime({ offset: true });
  * entry pages, /sitemap.xml, llms.txt and the other root files, the API and
  * MCP descriptions, the probes, the about, contact, privacy, developers and
  * pricing pages) is read first and never cut; the crawl of everything else
- * ends at the first of these it reaches.
+ * ends at its pages or its evidence, whichever is first. Reaching the sitemap
+ * addresses does not end it: the pages already found are still read.
  */
 export const agentReadinessReadLimitsSchema = z
   .object({
