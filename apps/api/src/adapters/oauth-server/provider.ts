@@ -11,6 +11,7 @@ import {
   DEVICE_CODE_GRANT,
   MCP_SCOPE,
   SIGN_IN_ROUTES,
+  SIGN_OUT_CONFIRM_PATH,
   type ConnectedAppAccessToken,
   type ConnectedAppAuthRecordStore,
   type ConnectedAppAuthServer,
@@ -375,6 +376,35 @@ export function createConnectedAppAuthServer(
     resourceServerInfo,
     switchPolicy: config.switchPolicy,
     destroyGrant: (grantId) => config.store.destroyGrant(grantId),
+  });
+
+  // The one sign-out here is the library's own, when a sign-in resumes in a
+  // browser whose session holds another account, and it always records where
+  // to go back to. The code page keeps its form's token in the same place, so
+  // that token passes the sign-out step's check too: the step would end the
+  // session, then fail on the success page `rpInitiatedLogout` leaves out.
+  provider.use(async (ctx: KoaContextWithOIDC, next: () => Promise<void>) => {
+    if (ctx.method === 'POST' && ctx.path === SIGN_OUT_CONFIRM_PATH) {
+      let state: Record<string, unknown> | undefined;
+      try {
+        ({ state } = await provider.Session.get(ctx));
+      } catch (error) {
+        // The library's own error handler runs inside its routes, after this.
+        config.onServerError(error);
+        ctx.status = 500;
+        errorPage(ctx, { error: 'server_error' });
+        return;
+      }
+      if (state !== undefined && state.postLogoutRedirectUri === undefined) {
+        ctx.status = 400;
+        errorPage(ctx, {
+          error: 'invalid_request',
+          error_description: 'there is no sign-out to confirm',
+        });
+        return;
+      }
+    }
+    await next();
   });
 
   provider.on('server_error', (_ctx: KoaContextWithOIDC, error: unknown) => {

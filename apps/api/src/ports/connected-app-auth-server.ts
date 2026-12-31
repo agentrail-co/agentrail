@@ -23,6 +23,9 @@ export const SIGN_IN_ROUTES = {
   jwks: '/oauth/jwks',
 } as const;
 
+/** Where the library's own sign-out step posts. */
+export const SIGN_OUT_CONFIRM_PATH = '/session/end/confirm';
+
 /**
  * Every path the library answers, each mounted as a Fastify route of its own:
  * its routes above, their resume paths, its sign-out step, and its metadata.
@@ -34,7 +37,7 @@ export const SIGN_IN_PATHS: readonly string[] = [
   `${SIGN_IN_ROUTES.authorization}/:uid`,
   `${SIGN_IN_ROUTES.code_verification}/:uid`,
   '/session/end',
-  '/session/end/confirm',
+  SIGN_OUT_CONFIRM_PATH,
   '/session/end/success',
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
