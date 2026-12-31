@@ -82,7 +82,7 @@ const MCP_REFUSED = {
   kind: 'mcp.request',
   method: 'POST',
 } as const;
-const CLAUDE_CODE_WIRE: JourneyBehaviour = {
+const CLAUDE_CODE_WIRE = {
   ...NO_BEHAVIOUR,
   harness: {
     kind: 'named',
@@ -92,7 +92,7 @@ const CLAUDE_CODE_WIRE: JourneyBehaviour = {
     evidenceEventIds: ['e1'],
   },
   wire: { state: 'matched', read: 1, matched: 1, harness: 'Claude Code' },
-};
+} satisfies JourneyBehaviour;
 
 describe('declared harness behavioural validation', () => {
   // This test fails if someone lets a curl/library/browser MCP POST declaring
@@ -411,6 +411,26 @@ describe('declared harness behavioural validation', () => {
     });
   });
 
+  // This test fails if someone lets a page's own events, which never carry
+  // `Sec-Fetch-*`, clear that navigation where nobody could be seen driving:
+  // a click has no driver, and a page with too few frames an unknown one.
+  it.each([
+    ['ui.click', null],
+    ['page.view', 'unknown'],
+  ] as const)('flags it beside a %s driven by %s', (kind, driver) => {
+    const { view } = readIdentity([
+      NAVIGATING_CLI,
+      step(
+        { userAgent: CLAUDE_CODE },
+        { id: 'e2', surface: 'browser', kind, driver },
+      ),
+    ]);
+    expect(view?.harnessState).toMatchObject({
+      state: 'conflict',
+      names: ['Claude Code', 'a web browser'],
+    });
+  });
+
   // This test fails if someone drops an edge step with no `Sec-Fetch-*` from
   // the steps that could show a browser: at the edge its absence is a real
   // CLI's sign, so one navigation beside it is no contradiction.
@@ -432,11 +452,13 @@ describe('declared harness behavioural validation', () => {
 
   // This test fails if someone names a client that gave no `clientInfo` after
   // the wire row its calls matched, though its user agent names its own
-  // product, or loses the version that user agent gave.
+  // product, loses the version that user agent gave, or keeps one longer than
+  // a client's own version may be.
   it.each([
     ['example-agent/0.1.0', 'example-agent', ['0.1.0']],
     ['ExampleAgent/2.0 node/24', 'ExampleAgent', ['2.0']],
     ['example-agent', 'example-agent', []],
+    [`example-agent/${'1'.repeat(129)}`, 'example-agent', []],
   ])(
     'names a client by its own user agent: %s',
     (userAgent, name, versions) => {
@@ -471,6 +493,7 @@ describe('declared harness behavioural validation', () => {
     ['Bun/1.3.0', 'Claude Code'],
     ['GitHub CLI 2.40.0', 'Claude Code'],
     ['ExampleSpider/2.1', 'Claude Code'],
+    ['ExampleSpider/2.1 node/24', null],
     [CHROME, 'Claude Code'],
   ])('takes no client name from %s', (userAgent, name) => {
     const { view } = readIdentity(
@@ -480,6 +503,33 @@ describe('declared harness behavioural validation', () => {
     expect(view?.harness ?? null).toEqual(
       name === null ? null : { name, basis: 'observed' },
     );
+  });
+
+  // This test fails if someone names a listed MCP client that is no harness
+  // by the user agent of its later calls, which carry no `clientInfo`, whether
+  // or not the row cites the `initialize` that named it.
+  it.each([
+    ['cited', ['e1', 'e2']],
+    ['not cited', ['e2']],
+  ])('takes no client name beside a named one, %s', (_, evidenceEventIds) => {
+    const userAgent = 'example-connector/1.0';
+    const { view } = readIdentity(
+      [
+        step(
+          { client: 'claude-ai', userAgent },
+          { surface: 'mcp', kind: 'mcp.initialize', method: 'POST' },
+        ),
+        step(
+          { userAgent },
+          { id: 'e2', surface: 'mcp', kind: 'tool.call', method: 'POST' },
+        ),
+      ],
+      {
+        ...CLAUDE_CODE_WIRE,
+        harness: { ...CLAUDE_CODE_WIRE.harness, evidenceEventIds },
+      },
+    );
+    expect(view?.harness).toEqual({ name: 'Claude Code', basis: 'observed' });
   });
 
   // This test fails if someone reads the name from steps the row did not

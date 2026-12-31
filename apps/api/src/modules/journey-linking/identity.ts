@@ -295,10 +295,20 @@ function unlistedProduct(
     // With a version, which the list asks of most libraries (`axios/`).
     agentOfUserAgent(`${name}/1`) !== null ||
     agentOfUserAgent(userAgent, [...AGENT_KINDS, 'cli']) !== null ||
-    unlistedCrawlerOf(userAgent) !== null
+    unlistedCrawlerOf(userAgent) !== null ||
+    // By its name alone: a library after it (`ExampleSpider/2.1 node/24`)
+    // puts the whole user agent on the list, where no crawler is read.
+    unlistedCrawlerOf(name) !== null
   )
     return null;
-  return { name, version: own.version };
+  const { version } = own;
+  return {
+    name,
+    version:
+      version !== null && version.length <= ACTOR_LIMITS.clientText
+        ? version
+        : null,
+  };
 }
 
 /** The proven steps a wire row cites as the calls it matched. */
@@ -311,17 +321,20 @@ function citedSteps(
 }
 
 /**
- * The name the calls a row matched gave in their user agent, where none of
- * them named an MCP client: one refused before its body was read, or not an
- * `initialize`, has no `clientInfo`. Only those calls are asked: a
- * customer's own service or CLI elsewhere on the journey did not write them.
+ * The name the calls a row matched gave in their user agent, where no step
+ * named an MCP client: a call refused before its body was read, or not an
+ * `initialize`, has no `clientInfo`. A client named on any step, cited or
+ * not, already says who called, so a later call's user agent is not asked.
+ * Only the cited calls' are: a customer's own service or CLI elsewhere on the
+ * journey did not write them.
  */
 function unlistedCaller(
-  cited: readonly ActorStep[],
+  steps: readonly ActorStep[],
+  harness: JourneyBehaviour['harness'],
 ): { readonly name: string; readonly versions: ReadonlySet<string> } | null {
-  const products = cited.flatMap(({ actor }) => {
-    const product =
-      actor.client === null ? unlistedProduct(actor.userAgent) : null;
+  if (steps.some(({ actor }) => actor.client !== null)) return null;
+  const products = citedSteps(steps, harness).flatMap(({ actor }) => {
+    const product = unlistedProduct(actor.userAgent);
     return product === null ? [] : [product];
   });
   const [first] = products;
@@ -421,7 +434,7 @@ function observedHarness(
     const own = unlistedClient(steps);
     if (own !== null)
       return named(own, 'declared', clientVersionsOf(steps, own));
-    const caller = unlistedCaller(citedSteps(steps, wireHarness));
+    const caller = unlistedCaller(steps, wireHarness);
     if (caller !== null) return named(caller.name, 'declared', caller.versions);
     if (evidenceOnlyFromLibrary(steps, wireHarness)) return null;
   }
@@ -492,15 +505,18 @@ function browserHarnessEdgeContradicted(step: ActorStep): boolean {
 }
 
 /**
- * Whether a step could show a browser at work: an edge or browser step, whose
- * missing `Sec-Fetch-*` is itself a program's sign, or any that recorded one.
+ * Whether a step says if a browser took it: an edge step, whose missing
+ * `Sec-Fetch-*` is itself a program's sign, one that recorded them, or one
+ * whose page was seen driven by a person or by software. A backend span and
+ * a page's own events never carry `Sec-Fetch-*`, and a page nobody could
+ * judge says nothing, so neither clears a step that navigated.
  */
 function canShowBrowser(step: ActorStep): boolean {
   return (
     step.surface === 'edge' ||
-    step.surface === 'browser' ||
     step.actor.fetchMetadata !== null ||
-    step.driver !== null
+    step.driver === 'person' ||
+    step.driver === 'agent'
   );
 }
 
@@ -513,9 +529,9 @@ function canShowBrowser(step: ActorStep): boolean {
  * 2. Every edge step declaring a browser-based harness UA contradicts desktop
  *    browser TLS JA4 or omits `Sec-Fetch-*` when headers were captured.
  * 3. Every step declaring a non-browser programmatic/CLI harness UA that
- *    could show a browser behaves like an interactive one (`Sec-Fetch-Mode:
- *    navigate` + `Sec-Fetch-Dest: document`, or `driver === 'person'`). A
- *    backend span records neither, so it says nothing either way.
+ *    says whether a browser took it behaves like an interactive one
+ *    (`Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`, or
+ *    `driver === 'person'`). A step that records neither says nothing.
  *
  * Returns a plain label describing what the calls behaved like, or null when
  * no hard contradiction was observed.

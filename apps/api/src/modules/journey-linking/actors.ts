@@ -453,7 +453,9 @@ export function actorOf(
   // What an agent calls itself says more than the library it runs on.
   const name = nameInSteps(steps);
   const signedIn = signedInOf(steps);
-  const observed = new Set(steps.map(driverOf));
+  const observed = new Set(
+    steps.map(driverOf).filter((driver) => driver !== null),
+  );
   const signed = signedName(steps);
   // Under a credential, a verified signature still names the agent better
   // than its user agent's own word does. That word comes from the steps with
