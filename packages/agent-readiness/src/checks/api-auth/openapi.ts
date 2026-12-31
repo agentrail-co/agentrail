@@ -119,16 +119,22 @@ export function inspectReferences(
   const documents = new Map<string, ReferenceDocument>([
     [o.finalUrl, { value, observation: o }],
   ]);
+  // An address the scan did not read, looked for once however often it is
+  // referred to.
+  const unobserved = new Set<string>();
   function issue(next: string) {
     if (!reason || next.includes('invalid')) reason = next;
   }
   function load(url: string): ReferenceDocument | undefined {
     const cached = documents.get(url);
     if (cached) return cached;
-    const captured = bundle?.observations.find(
-      (x) => x.finalUrl === url || x.requestedUrl === url,
-    );
+    const captured = unobserved.has(url)
+      ? undefined
+      : bundle?.observations.find(
+          (x) => x.finalUrl === url || x.requestedUrl === url,
+        );
     if (!captured) {
+      unobserved.add(url);
       issue('openapi.reference_unobserved');
       return;
     }

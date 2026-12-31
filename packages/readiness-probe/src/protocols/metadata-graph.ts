@@ -535,7 +535,10 @@ export async function collectMetadataGraph(
           ...item.input.surfaceIds.map((id) => surfaceCounts.get(id) ?? 0),
         )
       : 0;
-  const observations: Observation[] = [...sources],
+  const observations: Observation[] = [],
+    byId = new Map<string, Observation>(),
+    // The API descriptions read, whose references are followed.
+    described: Observation[] = [],
     pending = new WorkQueue<Pending>(
       (item) => JSON.stringify(item.input.surfaceIds),
       (a, b) =>
@@ -558,6 +561,19 @@ export async function collectMetadataGraph(
   let complete = true;
   const incomplete = new Set<string>();
   const papHosts = new Set<string>();
+  // How many addresses the scan has read. An alias is not one of them: it
+  // repeats an address the scan has, so nothing new resolves to it.
+  let reads = 0;
+  function keep(o: Observation) {
+    observations.push(o);
+    byId.set(o.id, o);
+    reads++;
+    if (
+      ['api.description', 'commerce.acp'].includes(metadata(o)?.operation ?? '')
+    )
+      described.push(o);
+  }
+  sources.forEach(keep);
   function expand(o: Observation, depth: number) {
     const parsed = links(o, papHosts);
     if (!parsed.complete) {
@@ -586,21 +602,17 @@ export async function collectMetadataGraph(
   // it eight minutes after its last page was read.
   const followed = new Map<string, number>();
   // What a description refers to, found again only once something new was
-  // read: an alias repeats an address the scan has, so it resolves nothing.
-  let reads = sources.length;
+  // read. The expanded copy of the description is not kept with it.
   const inspected = new Map<
     Observation[],
-    { reads: number; refs: ReturnType<typeof inspectReferences> }
+    {
+      reads: number;
+      refs: Pick<ReturnType<typeof inspectReferences>, 'reason' | 'edges'>;
+    }
   >();
   function expandReferences(depth: number, final = false) {
     const read = new Set<Observation[]>();
-    for (const root of observations) {
-      if (
-        !['api.description', 'commerce.acp'].includes(
-          metadata(root)?.operation ?? '',
-        )
-      )
-        continue;
+    for (const root of described) {
       const group = captureAssociations.get(root.id) ?? [root];
       if (read.has(group)) continue;
       read.add(group);
@@ -616,21 +628,21 @@ export async function collectMetadataGraph(
       )
         continue;
       const known = inspected.get(group);
-      const refs = parsed.reason
-        ? null
-        : known?.reads === reads
-          ? known.refs
-          : inspectReferences(parsed.value, root, { observations });
-      if (refs) inspected.set(group, { reads, refs });
+      let refs = known?.reads === reads ? known.refs : null;
+      if (!refs && !parsed.reason) {
+        const { reason, edges } = inspectReferences(parsed.value, root, {
+          observations,
+        });
+        refs = { reason, edges };
+        inspected.set(group, { reads, refs });
+      }
       if (final && (parsed.reason || refs?.reason)) {
         for (const member of group) incomplete.add(member.id);
         complete = false;
       }
       if (final || !refs) continue;
       for (const edge of refs.edges) {
-        const source = observations.find(
-          (o) => o.id === edge.sourceObservationId,
-        );
+        const source = byId.get(edge.sourceObservationId);
         const url = publicLinkUrl(edge.url),
           contextUrl = publicLinkUrl(edge.contextUrl);
         if (!source || !url || !contextUrl) {
@@ -895,6 +907,7 @@ export async function collectMetadataGraph(
           },
         };
         observations.push(captured(context, alias));
+        byId.set(alias.id, alias);
         callers.set(alias.id, caller);
         const group = captureAssociations.get(cached.observation.id);
         if (!group)
@@ -939,8 +952,7 @@ export async function collectMetadataGraph(
             metadata: { ...metadata(o), advertised: true },
           },
         };
-      observations.push(captured(context, o));
-      reads++;
+      keep(captured(context, o));
       callers.set(o.id, caller);
       captureAssociations.set(o.id, [o]);
       collected.set(key, { observation: o, callers: new Set([caller]) });
@@ -954,8 +966,7 @@ export async function collectMetadataGraph(
   // graph's cache and provenance rather than issuing the root probes again.
   await drain();
   const add = (added: readonly Observation[]) => {
-    observations.push(...added);
-    reads += added.length;
+    added.forEach(keep);
     for (const source of added)
       callers.set(source.id, JSON.stringify([source.id, source.surfaceIds]));
     seedSources(added);

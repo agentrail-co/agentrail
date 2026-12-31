@@ -89,7 +89,10 @@ it(
     expect(Date.now() - context.deadlineAt).toBeLessThan(GRACE_MS);
     // The sitemaps were read, so their pages were what was left to sort.
     expect(
-      kept.filter((o) => o.requestedUrl.startsWith(`${SITE}/s/`)),
+      kept.filter(
+        (o) =>
+          o.requestedUrl.startsWith(`${SITE}/s/`) && o.state === 'complete',
+      ),
     ).toHaveLength(4);
   },
 );
@@ -177,3 +180,37 @@ it(
     queued.mockRestore();
   },
 );
+
+it('reads an address found again as something more once, as all it was found as', async () => {
+  // Fails if someone keeps only the first way a waiting address was found (a
+  // page both surfaces link is then recorded for one of them, and a sitemap
+  // robots.txt names is not read among the site's own indexes), or reads it
+  // again as what it was found as before.
+  const linking: readonly [string, string] = [
+    'text/html',
+    '<!doctype html><title>Example</title><a href="/shared">Shared</a>',
+  ];
+  const crawler = new CrawlSession(
+    [
+      { id: 'website', kind: 'website', url: `${SITE}/` },
+      { id: 'docs', kind: 'docs', url: `${SITE}/docs` },
+    ],
+    siteOf({
+      '/robots.txt': [
+        'text/plain',
+        `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`,
+      ],
+      '/': linking,
+      '/docs': linking,
+      '/shared': ['text/html', '<!doctype html><title>Shared</title>'],
+    })(20_000),
+  );
+  const readsOf = (path: string, kept: readonly Observation[]) =>
+    kept.filter((o) => o.requestedUrl === SITE + path).map((o) => o.surfaceIds);
+
+  const indexes = await crawler.collectEssentials();
+  expect(readsOf('/sitemap.xml', indexes)).toEqual([['docs', 'website']]);
+  const rest = await crawler.collectRemaining(() => undefined);
+  expect(readsOf('/sitemap.xml', rest)).toEqual([]);
+  expect(readsOf('/shared', rest)).toEqual([['docs', 'website']]);
+});
