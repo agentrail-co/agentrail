@@ -77,19 +77,27 @@ export async function recoverInvitationAcceptance(
     };
   }
   let externalInvitation = onlyExactMatch;
+  // An accepted invitation neither expires nor can be revoked, so this one
+  // was never accepted. Failing the operation lets ours expire too.
+  if (
+    externalInvitation.status === 'expired' ||
+    externalInvitation.status === 'revoked'
+  ) {
+    await deps.failNeverApplied(
+      renewed,
+      ownerToken,
+      'RECOVERY_INVITATION_NOT_ACCEPTED',
+    );
+    return { operationId: operation.id, outcome: 'failed' };
+  }
   if (externalInvitation.status !== 'accepted') {
-    if (
-      externalInvitation.status !== 'pending' ||
-      !permitsFirstProviderWrite(renewed)
-    ) {
+    if (!permitsFirstProviderWrite(renewed)) {
       await deps.reschedule(renewed, ownerToken, DEFAULT_RETRY_MS);
       return {
         operationId: operation.id,
         outcome: 'operator_required',
         error: new RecoveryNeedsOperatorError(
-          externalInvitation.status === 'pending'
-            ? 'Recovering an invitation acceptance failed: the invitation is still pending in WorkOS, and an earlier attempt may already have reached WorkOS'
-            : `Recovering an invitation acceptance failed: the invitation is ${externalInvitation.status} in WorkOS`,
+          'Recovering an invitation acceptance failed: the invitation is still pending in WorkOS, and an earlier attempt may already have reached WorkOS',
         ),
       };
     }

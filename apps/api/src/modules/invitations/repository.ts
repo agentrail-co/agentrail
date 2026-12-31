@@ -1,6 +1,36 @@
-import type { DatabaseExecutor } from '@agentrail/db';
+import { NONTERMINAL_AUTH_SYNC_STATUSES } from '@agentrail/contracts';
+import type { Database, DatabaseExecutor } from '@agentrail/db';
+import type { ExpressionBuilder } from 'kysely';
 
 import type { TimestampIdCursor } from '../../domain/keyset-cursor.js';
+
+/**
+ * No acceptance of the invitation is unfinished. The provider may already
+ * have accepted it, so it does not expire until recovery reads the outcome.
+ */
+function noAcceptanceInProgress(
+  expression: ExpressionBuilder<Database, 'organization_invitations'>,
+) {
+  return expression.not(
+    expression.exists(
+      expression
+        .selectFrom('auth_sync_operations')
+        .select('auth_sync_operations.id')
+        .whereRef(
+          'auth_sync_operations.resource_id',
+          '=',
+          'organization_invitations.id',
+        )
+        .where('auth_sync_operations.resource_type', '=', 'invitation')
+        .where('auth_sync_operations.action', '=', 'invitation_accept')
+        .where(
+          'auth_sync_operations.status',
+          'in',
+          NONTERMINAL_AUTH_SYNC_STATUSES,
+        ),
+    ),
+  );
+}
 
 export function findUser(executor: DatabaseExecutor, userId: string) {
   return executor
@@ -33,11 +63,32 @@ export function lockActiveOrganization(
     .executeTakeFirst();
 }
 
-export function expireElapsedInvitations(
+export function lockElapsedInvitations(
+  executor: DatabaseExecutor,
+  input: { orgId: string; now: Date },
+) {
+  return executor
+    .selectFrom('organization_invitations')
+    .select('id')
+    .where('org_id', '=', input.orgId)
+    .where('status', '=', 'pending')
+    .where('expires_at', '<=', input.now)
+    .orderBy('id', 'asc')
+    .forUpdate()
+    .skipLocked()
+    .execute();
+}
+
+/**
+ * Expires invitations the caller has already locked. An acceptance reserves
+ * its operation under the same row lock, so reading operations in this later
+ * statement sees every one that got there first.
+ */
+export function expireLockedInvitations(
   executor: DatabaseExecutor,
   input: {
     orgId: string;
-    now: Date;
+    invitationIds: string[];
     lifecycle: {
       status: 'expired';
       status_changed_at: Date;
@@ -50,8 +101,9 @@ export function expireElapsedInvitations(
     .updateTable('organization_invitations')
     .set(input.lifecycle)
     .where('org_id', '=', input.orgId)
+    .where('id', 'in', input.invitationIds)
     .where('status', '=', 'pending')
-    .where('expires_at', '<=', input.now)
+    .where(noAcceptanceInProgress)
     .returning(['id'])
     .execute();
 }
@@ -65,6 +117,7 @@ export function findElapsedInvitationCandidates(
     .select(['id', 'org_id as orgId'])
     .where('status', '=', 'pending')
     .where('expires_at', '<=', input.now)
+    .where(noAcceptanceInProgress)
     .orderBy('expires_at', 'asc')
     .orderBy('id', 'asc')
     .limit(input.limit)
@@ -94,6 +147,7 @@ export function lockEligibleInvitationExpiryRows(
     .where('id', 'in', input.invitationIds)
     .where('status', '=', 'pending')
     .where('expires_at', '<=', input.now)
+    .where(noAcceptanceInProgress)
     .orderBy('id', 'asc')
     .forUpdate()
     .skipLocked()

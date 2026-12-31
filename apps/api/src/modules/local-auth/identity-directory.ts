@@ -50,7 +50,7 @@ export interface LocalIdentityDirectoryDependencies {
   readonly database: DatabaseRuntime['db'];
   /** Signs the token in each invitation's acceptance link. */
   readonly invitationKey: Buffer;
-  /** Where an invitation's acceptance link opens: the web app's origin. */
+  /** The web app's origin. Its `/invitations/open` reads a link's token. */
   readonly webAppUrl: string;
   readonly now?: () => Date;
 }
@@ -95,7 +95,7 @@ export function createLocalIdentityDirectory({
   now = () => new Date(),
 }: LocalIdentityDirectoryDependencies): IdentityDirectory {
   const acceptanceUrlOf = (invitationId: string) => {
-    const url = new URL('/invitations/accept', webAppUrl);
+    const url = new URL('/invitations/open', webAppUrl);
     url.searchParams.set(
       'invitation_token',
       invitationTokenOf(invitationId, invitationKey),

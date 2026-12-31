@@ -31,6 +31,7 @@ import {
   findUser,
   listAcceptanceWorkspaces,
   lockActiveOrganization,
+  lockActiveUser,
   lockInvitation,
   lockMembershipByUser,
   transitionInvitation,
@@ -301,6 +302,12 @@ async function acceptResolvedInvitation(
   const owner = createLease();
   const reserved = await runWithRetryableLockTimeout(() =>
     database.transaction().execute(async (tx) => {
+      // Only before the provider is asked: once it has accepted, refusing
+      // would leave them a member there and not here.
+      const actor = await lockActiveUser(tx, identity.userId);
+      if (!actor || actor.email !== localInvitation.email) {
+        throw new InvitationAccountMismatchError();
+      }
       const organization = await lockActiveOrganization(
         tx,
         localInvitation.org_id,

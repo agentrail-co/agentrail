@@ -1,5 +1,6 @@
 import type { IdentityContext } from '../../access/access-context-service.js';
 import { authSyncOperationResponse } from '../auth-sync-operations/operation-response.js';
+import { ResourceOperationInProgressError } from '../auth-sync-operations/operation-lifecycle.js';
 import {
   assertReplayMatches,
   isExpectedReplayAccessDenial,
@@ -163,6 +164,11 @@ async function restrictInvitation(
       row.expires_at !== null &&
       row.expires_at <= changedAt
     ) {
+      const live = await operations.findNonterminalByResource(tx, {
+        resourceType: INVITATION_RESOURCE,
+        resourceId: row.id,
+      });
+      if (live) throw new ResourceOperationInProgressError(live.id);
       const expired = await transitionInvitation(tx, {
         invitationId: row.id,
         from: 'pending',

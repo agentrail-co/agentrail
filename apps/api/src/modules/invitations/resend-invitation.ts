@@ -1,3 +1,4 @@
+import { ResourceOperationInProgressError } from '../auth-sync-operations/operation-lifecycle.js';
 import type { IdentityContext } from '../../access/access-context-service.js';
 import {
   authSyncOperationPendingResponse,
@@ -149,6 +150,11 @@ export async function resendInvitation(
       throw new ConflictError(INVITATION_NOT_RESENDABLE_MESSAGE);
     }
     if (oldInvitation.expires_at && oldInvitation.expires_at <= changedAt) {
+      const live = await operations.findNonterminalByResource(tx, {
+        resourceType: INVITATION_RESOURCE,
+        resourceId: oldInvitation.id,
+      });
+      if (live) throw new ResourceOperationInProgressError(live.id);
       const expired = await transitionInvitation(tx, {
         invitationId,
         from: 'pending',

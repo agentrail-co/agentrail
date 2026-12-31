@@ -220,6 +220,17 @@ export function createAuthSyncOperationRecoveryService(input: {
         `Recovering a WorkOS change failed: it cannot go ahead (${errorCode}), and an earlier attempt may already have reached WorkOS`,
       );
     }
+    await failNeverApplied(operation, ownerToken, errorCode);
+  }
+
+  async function failNeverApplied(
+    operation: AuthSyncOperation,
+    ownerToken: string,
+    errorCode: string,
+  ): Promise<void> {
+    if (operation.status === 'failed' || operation.status === 'succeeded') {
+      throw new AuthSyncLeaseLostError();
+    }
     const expectedStatus = operation.status;
     const at = now();
     await input.database.transaction().execute(async (tx) => {
@@ -335,6 +346,7 @@ export function createAuthSyncOperationRecoveryService(input: {
     resumeProviderWrite,
     reschedule,
     fail,
+    failNeverApplied,
     finalizeInvitation,
     finalizeOperation,
   };
