@@ -5,7 +5,8 @@ import { usableAppName } from '../../ports/connected-app-auth-server.js';
 /**
  * The pages the sign-in server renders itself: the CLI's code
  * pages, the page after it, and the error page. Plain HTML in the web app's
- * colours, with no script and nothing loaded from elsewhere.
+ * colours, with nothing loaded from elsewhere, and one line of script on the
+ * code page.
  */
 
 function escape(value: string): string {
@@ -16,6 +17,22 @@ function escape(value: string): string {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
+
+/**
+ * Sends the code page's form once. A second press would cancel the first
+ * one's way to the approval, which already holds the code. Coming back to the
+ * page allows another.
+ */
+const SEND_ONCE = `<script>
+(function () {
+  var sent = false;
+  document.getElementById('op.deviceConfirmForm').addEventListener('submit', function (event) {
+    if (sent) event.preventDefault();
+    sent = true;
+  });
+  addEventListener('pageshow', function () { sent = false; });
+})();
+</script>`;
 
 const STYLE = `
   :root { color-scheme: light dark; --bg: #ffffff; --fg: #0a0a0a; --muted: #6b6b6b; --line: #e5e5e5; --accent: #0a0a0a; --accent-fg: #ffffff; }
@@ -32,6 +49,7 @@ const STYLE = `
   .actions { display: flex; gap: 8px; }
   button { font: inherit; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  a { color: var(--fg); }
   .brand { font-weight: 600; margin: 0 0 24px; color: var(--fg); }
 `;
 
@@ -55,26 +73,94 @@ function send(ctx: KoaContextWithOIDC, html: string): void {
   ctx.body = html;
 }
 
-/** `/device` with no code: the person types the code their terminal shows. */
+const CODE_PAGE_TITLE = 'Sign in to the Agentrail CLI';
+
+/** Why the code page is shown again, and whether another code can help. */
+function codeProblemOf(
+  ctx: KoaContextWithOIDC,
+  out: ErrorOut | undefined,
+  error: Error,
+): { heading: string; text: string; asksForCode: boolean } {
+  const again = { heading: CODE_PAGE_TITLE, asksForCode: true };
+  // The library's own names for these (helpers/re_render_errors.js), which it
+  // does not export.
+  if (error.name === 'AbortedError') {
+    return {
+      heading: 'Sign-in cancelled.',
+      text: 'The app was not connected. You can close this page.',
+      asksForCode: false,
+    };
+  }
+  if (out?.error === 'server_error') {
+    return { ...again, text: sentenceOf(out) };
+  }
+  // The page a finished sign-in ended on, opened again.
+  if (ctx.oidc.route === 'device_resume') {
+    return {
+      heading: 'This sign-in has finished or expired.',
+      text: 'If your terminal is still waiting, run agentrail login again.',
+      asksForCode: false,
+    };
+  }
+  switch (error.name) {
+    case 'NoCodeError':
+      return { ...again, text: 'Enter the code shown in your terminal.' };
+    case 'AlreadyUsedError':
+      return {
+        ...again,
+        text: 'That code has already been used. If your terminal is still waiting, run agentrail login again for a new one.',
+      };
+    case 'NotFoundError':
+    case 'ExpiredError':
+      return {
+        ...again,
+        text: 'That code was not found or has expired. Run agentrail login again for a new one.',
+      };
+    default:
+      return {
+        ...again,
+        text: 'This page is out of date. Enter the code shown in your terminal again.',
+      };
+  }
+}
+
+/**
+ * `/device` with no code: the person types the code their terminal shows. The
+ * library also shows its every failure on the code pages through this one.
+ */
 export function userCodeInputPage(
   ctx: KoaContextWithOIDC,
   form: string,
-  _out?: ErrorOut,
+  out?: ErrorOut,
   error?: Error,
 ): void {
-  const problem =
+  const { heading, text, asksForCode } =
     error === undefined
-      ? ''
-      : '<p>That code was not found or has expired. Run agentrail login again for a new one.</p>';
+      ? {
+          heading: CODE_PAGE_TITLE,
+          text: 'Enter the code shown in your terminal.',
+          asksForCode: true,
+        }
+      : codeProblemOf(ctx, out, error);
+  let entry = `${form}
+<div class="actions"><button class="primary" type="submit" form="op.deviceInputForm">Continue</button></div>`;
+  // A browser without its session cookie. After a failure the library writes
+  // the form's secret on a session it never stored, then throws on saving it
+  // (helpers/initialize_app.js). Such a form could not be sent either, so the
+  // person opens a fresh one.
+  // The library's types say every session has been stored.
+  const session: { exp?: number } | undefined = ctx.oidc.session;
+  if (session !== undefined && session.exp === undefined) {
+    Reflect.set(session, 'touched', false);
+    entry = '<p><a href="/device">Enter the code again</a></p>';
+  }
   send(
     ctx,
     page(
-      'Sign in to the Agentrail CLI',
-      `<h1>Sign in to the Agentrail CLI</h1>
-<p>Enter the code shown in your terminal.</p>
-${problem}
-${form}
-<div class="actions"><button class="primary" type="submit" form="op.deviceInputForm">Continue</button></div>`,
+      CODE_PAGE_TITLE,
+      `<h1>${heading}</h1>
+<p>${text}</p>
+${asksForCode ? entry : ''}`,
     ),
   );
 }
@@ -131,7 +217,8 @@ ${form}
 <div class="actions">
 <button class="primary" autofocus type="submit" form="op.deviceConfirmForm">Continue</button>
 <button type="submit" form="op.deviceConfirmForm" name="abort" value="yes">Cancel</button>
-</div>`,
+</div>
+${SEND_ONCE}`,
       ),
     );
   };

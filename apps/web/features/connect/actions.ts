@@ -1,6 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
-import { endSession } from '../../lib/auth/actions';
+import { clearSession } from '../../lib/auth/actions';
 import { routes } from '../../lib/routes';
 import { connectRequestIdSchema, rememberConnectReturn } from './return.server';
 
@@ -31,7 +31,8 @@ export async function connectSetUp(request: unknown) {
   redirect(routes.home);
 }
 
+/** The browser opens sign-in itself (`endSessionFromBrowser`). */
 export async function connectChangeAccount(request: unknown) {
   await remember(request);
-  await endSession();
+  await clearSession();
 }

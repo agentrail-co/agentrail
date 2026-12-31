@@ -9,11 +9,16 @@ import {
   retireSession,
 } from './session-events';
 
-export async function signOutFromBrowser() {
+/**
+ * Ends the session through `end`, then opens sign-in as a new document. A soft
+ * navigation would keep this page's `retired` flag, which refuses every
+ * request, so the next person to sign in would be told their session ended.
+ */
+export async function endSessionFromBrowser(end: () => Promise<void>) {
   blockSession();
   resetProductAnalytics();
   try {
-    await clearSession();
+    await end();
     window.location.replace(routes.login);
   } catch (error) {
     unstable_rethrow(error);
@@ -21,4 +26,8 @@ export async function signOutFromBrowser() {
   } finally {
     notifySessionChange('session-invalidated');
   }
+}
+
+export async function signOutFromBrowser() {
+  await endSessionFromBrowser(clearSession);
 }

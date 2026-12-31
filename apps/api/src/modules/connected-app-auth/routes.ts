@@ -9,6 +9,7 @@ import type {
 } from 'fastify';
 import { z } from 'zod';
 
+import { RateLimitedError } from '../../errors/index.js';
 import { identityContextOf } from '../../plugins/authentication.js';
 import { refusalOf } from '../../plugins/request-text.js';
 import {
@@ -95,6 +96,12 @@ const RATE_LIMITS: readonly {
     timeWindow: '10 minutes',
   },
 ];
+
+/** Where a person's browser goes, so a refusal there is a page. */
+const PAGE_PATHS: ReadonlySet<string> = new Set([
+  SIGN_IN_ROUTES.authorization,
+  SIGN_IN_ROUTES.code_verification,
+]);
 
 const interactionParamsSchema = z
   .object({ uid: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u) })
@@ -234,6 +241,14 @@ export const signInServerRoutes: FastifyPluginAsync<
     await server.handle(raw, reply.raw);
   }
 
+  function pageReply(reply: FastifyReply, status: number, message: string) {
+    return reply
+      .code(status)
+      .type('text/html; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .send(server.errorPage(message));
+  }
+
   for (const path of SIGN_IN_PATHS) {
     const limited = RATE_LIMITS.filter((limit) => limit.path === path);
     const unlimitedMethods = ALL_METHODS.filter(
@@ -261,16 +276,24 @@ export const signInServerRoutes: FastifyPluginAsync<
         schema: { hide: true },
         onRequest,
         handler: handOver,
+        ...(PAGE_PATHS.has(path)
+          ? {
+              errorHandler: (error, _request, reply) => {
+                if (!(error instanceof RateLimitedError)) throw error;
+                void pageReply(
+                  reply,
+                  429,
+                  `Too many tries in a short time. Wait ${limit.timeWindow} before the next one.`,
+                );
+              },
+            }
+          : {}),
       });
     }
   }
 
   function errorReply(reply: FastifyReply, message: string) {
-    return reply
-      .code(400)
-      .type('text/html; charset=utf-8')
-      .header('cache-control', 'no-store')
-      .send(server.errorPage(message));
+    return pageReply(reply, 400, message);
   }
 
   // The library sends the browser here; it goes on to the approval page.

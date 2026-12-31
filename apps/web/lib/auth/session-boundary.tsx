@@ -7,6 +7,7 @@ import { readSessionIdentity } from './actions';
 import {
   blockSession,
   isSessionRetired,
+  leaveSession,
   sessionChannel,
   sessionResumedEvent,
   sessionRetiredEvent,
@@ -35,8 +36,7 @@ export function SessionBoundary({
     };
     const retire = (destination: string) => {
       if (!active) return;
-      blockSession();
-      window.location.replace(destination);
+      leaveSession(destination);
     };
     const reconcile = async () => {
       if (

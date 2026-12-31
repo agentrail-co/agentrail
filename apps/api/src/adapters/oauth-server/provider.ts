@@ -20,6 +20,7 @@ import {
   type PendingSignIn,
 } from '../../ports/connected-app-auth-server.js';
 import { ACCESS_TOKEN_SECONDS, accountIdOf, accountOf } from './account.js';
+import { returnToDeviceApproval } from './device-approval.js';
 import {
   registerOrganizationSwitch,
   TOKEN_EXCHANGE_GRANT,
@@ -60,6 +61,7 @@ const REFRESH_TOKEN_IDLE_SECONDS = 30 * 24 * 60 * 60;
 const SIGN_IN_LIFETIME_SECONDS = 365 * 24 * 60 * 60;
 /** As long as a pending sign-in: its finish needs the session it started in. */
 const SESSION_SECONDS = 60 * 60;
+const DEVICE_CODE_SECONDS = 600;
 
 export interface ConnectedAppAuthServerConfig {
   /** The full MCP server's URL; its origin is the issuer. */
@@ -320,7 +322,7 @@ export function createConnectedAppAuthServer(
     ttl: {
       AccessToken: ACCESS_TOKEN_SECONDS,
       AuthorizationCode: 60,
-      DeviceCode: 600,
+      DeviceCode: DEVICE_CODE_SECONDS,
       Interaction: 60 * 60,
       Session: SESSION_SECONDS,
       Grant: SIGN_IN_LIFETIME_SECONDS,
@@ -356,6 +358,17 @@ export function createConnectedAppAuthServer(
   provider.proxy = true;
   provider.maxIpsCount = 1;
   requireFetchProtection();
+  returnToDeviceApproval(provider, {
+    secureCookies,
+    codeLifetimeSeconds: DEVICE_CODE_SECONDS,
+    async userCodeOf(uid) {
+      const interaction = await provider.Interaction.find(uid);
+      if (interaction?.deviceCode === undefined) return undefined;
+      const code = await provider.DeviceCode.find(interaction.deviceCode);
+      return code?.userCode;
+    },
+    onServerError: config.onServerError,
+  });
   registerOrganizationSwitch(provider, {
     cliClientId: config.cliClientId,
     resources,
