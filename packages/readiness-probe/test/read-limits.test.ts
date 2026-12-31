@@ -32,16 +32,21 @@ const ASKED_FOR = [
   '/llms.txt',
   '/openapi.json',
   '/about',
+  '/contact',
+  '/developers',
   '/pricing',
+  '/privacy',
 ];
 
 /**
  * A site of 40 pages of about 10 KB each. Half are in its sitemap, a quarter
  * in a sitemap its homepage links as a page, a quarter in one only robots.txt
- * names. The homepage also links 30 addresses robots.txt refuses.
+ * names. The homepage also links 30 addresses robots.txt refuses, and five
+ * that redirect to one of them.
  */
 async function scan(limits?: AgentReadinessReadLimits) {
   const refused = Array.from({ length: 30 }, (_, n) => `/account/${String(n)}`);
+  const redirecting = Array.from({ length: 5 }, (_, n) => `/go/${String(n)}`);
   const context = siteOf({
     '/robots.txt': [
       'text/plain',
@@ -49,7 +54,11 @@ async function scan(limits?: AgentReadinessReadLimits) {
     ],
     '/': [
       'text/html',
-      `<!doctype html><title>Example</title>${[...refused, '/linked.xml']
+      `<!doctype html><title>Example</title>${[
+        ...refused,
+        ...redirecting,
+        '/linked.xml',
+      ]
         .map((path) => `<a href="${path}">Link</a>`)
         .join('')}`,
     ],
@@ -60,7 +69,18 @@ async function scan(limits?: AgentReadinessReadLimits) {
       '<!doctype html><title>About</title><link rel="service-desc" href="/late.json">',
     ],
     '/late.json': ['application/json', OPENAPI],
-    '/pricing': ['text/html', '<!doctype html><title>Pricing</title>'],
+    ...Object.fromEntries(
+      ['/contact', '/developers', '/pricing', '/privacy'].map((path) => [
+        path,
+        ['text/html', '<!doctype html><title>Company</title>'] as const,
+      ]),
+    ),
+    ...Object.fromEntries(
+      redirecting.map((path) => [
+        path,
+        ['redirect', `${SITE}/account/0`] as const,
+      ]),
+    ),
     '/sitemap.xml': sitemap(range(0, 20)),
     '/linked.xml': sitemap(range(20, 30)),
     '/z/named.xml': sitemap(range(30, 40)),
@@ -93,9 +113,9 @@ it.each<
     { pages: readonly [number, number]; late: boolean; namedSitemap?: boolean },
   ]
 >([
-  // The homepage, the five company pages and the linked sitemap are pages
-  // too; the 30 addresses robots.txt refuses are not.
-  ['pages', { pages: 17 }, { pages: [10, 10], late: true }],
+  // The homepage, the five company pages, the linked sitemap and the five
+  // addresses that redirect are pages too; the 30 refused ones are not.
+  ['pages', { pages: 22 }, { pages: [10, 10], late: true }],
   ['a single page', { pages: 1 }, { pages: [0, 0], late: true }],
   // Four pages are read at once, so up to three more end after the limit.
   ['evidence', { evidenceBytes: 150_000 }, { pages: [1, 20], late: false }],
@@ -130,9 +150,9 @@ it.each<
   },
 );
 
-it('reads the whole site when nothing limits it, and says a limit was reached only when it left something unread', async () => {
+it('reads the whole site when nothing limits it, and does not say a limit was reached when none was', async () => {
   // Fails if someone bounds a scan that was given no limits (a workspace's),
-  // or reports a limit that cut nothing.
+  // or reports a limit no scan came near.
   const whole = {
     pages: PAGES.length,
     missing: [],

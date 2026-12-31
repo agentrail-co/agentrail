@@ -4,7 +4,7 @@ import { hostedUrlPolicy } from '../../src/url-policy.js';
 
 export const SITE = 'https://example.com';
 
-/** A site answered from memory: a path's type and body, or a 404. */
+/** A site answered from memory: a path's type and body, a redirect, or a 404. */
 export function siteOf(
   files: Readonly<Record<string, readonly [string, string]>>,
 ) {
@@ -13,9 +13,14 @@ export function siteOf(
       const url = new URL(input instanceof Request ? input.url : input);
       const file = files[url.pathname];
       return Promise.resolve(
-        file
-          ? new Response(file[1], { headers: { 'content-type': file[0] } })
-          : new Response('Not found', { status: 404 }),
+        file?.[0] === 'redirect'
+          ? new Response(null, {
+              status: 302,
+              headers: { location: file[1] },
+            })
+          : file
+            ? new Response(file[1], { headers: { 'content-type': file[0] } })
+            : new Response('Not found', { status: 404 }),
       );
     },
     lookup: () => Promise.resolve(['93.184.216.34']),

@@ -10,6 +10,7 @@ import {
   body,
   document,
   isNotAPage,
+  object,
   sampledSkillArtifact,
   parseDocument,
   parseMarkdown,
@@ -141,10 +142,16 @@ function bodyRead(item: Item): { read?: 'page' | 'archive' } {
     return item.artifact === 'archive' ? { read: 'archive' } : {};
   return item.purpose === 'content' ? { read: 'page' } : {};
 }
-/** Whether robots.txt kept the scan from reading an address. */
+/**
+ * Whether robots.txt kept the scan from asking for an address at all: one that
+ * answered with a redirect to a refused address was asked for.
+ */
 function refused(o: Observation): boolean {
   return (
     o.response.status === null &&
+    object(o.payload) &&
+    Array.isArray(o.payload.redirects) &&
+    o.payload.redirects.length === 0 &&
     (o.reasonCode === 'destination.robots_disallowed' ||
       o.reasonCode === 'collection.robots_unreachable' ||
       o.reasonCode === 'collection.robots_match_exhausted')
@@ -610,17 +617,14 @@ export class CrawlSession {
         ? 'destination.robots_disallowed'
         : 'collection.robots_match_exhausted';
   }
-  private inScope(item: Item): boolean {
+  private async collectItem(item: Item): Promise<void> {
     const target = new URL(item.url),
       protocol = item.purpose !== 'content';
-    return (
-      !!item.anywhere ||
-      this.scope.contains(target, protocol) ||
-      this.scope.adopt(target, item.surfaceIds, protocol)
-    );
-  }
-  private async collectItem(item: Item): Promise<void> {
-    if (!this.inScope(item)) {
+    if (
+      !item.anywhere &&
+      !this.scope.contains(target, protocol) &&
+      !this.scope.adopt(target, item.surfaceIds, protocol)
+    ) {
       this.coverage(item, 'destination.out_of_scope');
       return;
     }
@@ -792,8 +796,7 @@ export class CrawlSession {
           await Promise.race(active);
           continue;
         }
-        let item = this.take(accept);
-        while (item && !this.inScope(item)) item = this.take(accept);
+        const item = this.take(accept);
         if (item) {
           allowance.reached = true;
           this.coverage(item, 'collection.limit_exhausted');
@@ -985,7 +988,8 @@ export class CrawlSession {
     this.onKept = each;
     try {
       if (this.context.allowance)
-        await this.drain((item) => !!item.companyPage);
+        // A root file a further host's robots.txt names ranks before them.
+        await this.drain((item) => item.rootFile || !!item.companyPage);
       await this.drain(() => true, this.context.allowance);
     } finally {
       this.onKept = undefined;
