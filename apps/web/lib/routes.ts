@@ -109,6 +109,7 @@ export const routes = {
   resolveAcceptedInvitation: '/invitations/complete?resolve=1',
   // Approving an MCP host or the CLI. `/connect/resume` returns to the
   // approval a sign-in, sign-up or setup set out from.
+  connectPage: '/connect',
   connect: (request: string) =>
     `/connect?${new URLSearchParams({ request }).toString()}`,
   resumeConnect: '/connect/resume',
