@@ -166,7 +166,8 @@ function InvitationsBody({
                 size="sm"
                 variant="secondary"
                 onClick={() => void query.fetchNextPage()}
-                disabled={query.isFetchingNextPage}
+                // Another page asked for mid-refresh cancels the refresh.
+                disabled={query.isFetching}
               >
                 {copy.more}
               </Button>
@@ -176,7 +177,10 @@ function InvitationsBody({
           locked={pending || isRecovering(command)}
           accept={(invitation) => {
             setAccepting(invitation);
-            void accept({ invitationId: invitation.id });
+            // A refusal can remove the row, and the focus with it.
+            void accept({ invitationId: invitation.id }).then(() =>
+              heading.current?.focus(),
+            );
           }}
           decline={(invitation) => {
             // An earlier refusal is not about this invitation.
@@ -283,6 +287,7 @@ function PersonalInvitationList({
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label={copy.declineFrom(invitation.organization.name)}
                   disabled={locked}
                   onClick={() => decline(invitation)}
                 >
@@ -290,6 +295,7 @@ function PersonalInvitationList({
                 </Button>
                 <Button
                   size="sm"
+                  aria-label={copy.acceptFrom(invitation.organization.name)}
                   disabled={locked}
                   onClick={() => accept(invitation)}
                 >

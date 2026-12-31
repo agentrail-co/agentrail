@@ -172,6 +172,17 @@ it('shows why a revoked invitation was refused and drops its row', async () => {
   expect(switchTo).not.toHaveBeenCalled();
 });
 
+// Fails if someone treats the provider's final refusal as an unknown outcome:
+// checking it is refused again, so every row would stay locked.
+it('unlocks the list when the provider rejects an acceptance', async () => {
+  const reason = 'This invitation could not be accepted.';
+  accept = () => Promise.reject(new ApiError(502, 'UPSTREAM_REJECTED', reason));
+  await press(copy.acceptAction);
+  await vi.waitFor(() => expect(container.textContent).toContain(reason));
+  expect(button(commandCopy.check)).toBeUndefined();
+  expect(button(copy.decline)?.disabled).toBe(false);
+});
+
 // Fails if someone moves the check into the row, which a lost answer to a
 // successful acceptance removes.
 it('can still confirm an acceptance whose answer was lost', async () => {
@@ -186,5 +197,6 @@ it('can still confirm an acceptance whose answer was lost', async () => {
   await vi.waitFor(() => expect(switchTo).toHaveBeenCalledTimes(1));
   const keys = accepts().map(([, , options]) => options?.idempotencyKey);
   expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
   expect(keys[0]).toBe(keys[1]);
 });

@@ -47,6 +47,10 @@ export const invitationCopy = {
   revokeInvite: 'Revoke invite',
   decline: 'Decline',
   acceptAction: 'Accept',
+  acceptFrom: (organization: string) =>
+    `Accept invitation from ${organization}`,
+  declineFrom: (organization: string) =>
+    `Decline invitation from ${organization}`,
   confirm: 'Confirm',
   resendTitle: 'Resend this invitation?',
   resendDescription: 'The previous invitation link will no longer work.',

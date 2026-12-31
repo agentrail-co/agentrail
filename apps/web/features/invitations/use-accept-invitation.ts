@@ -4,9 +4,16 @@ import {
   useAcceptInvitationMutation,
   type InvitationToAccept,
 } from '../../api/invitations/mutations';
+import { ApiError } from '../../api/errors';
 import { useOrganizationTransition } from '../../lib/auth/use-organization-transition';
 import { blockSession } from '../../lib/auth/session-events';
 import { routes } from '../../lib/routes';
+
+// The identity provider refused it for good. A 5xx otherwise leaves the outcome
+// unknown, and checking this one would only be refused again.
+function isRejected(error: unknown) {
+  return error instanceof ApiError && error.code === 'UPSTREAM_REJECTED';
+}
 
 export function useAcceptInvitation() {
   const command = useAcceptInvitationMutation();
@@ -33,7 +40,10 @@ export function useAcceptInvitation() {
     }
   }
   return {
-    command,
+    command: {
+      ...command,
+      uncertain: command.uncertain && !isRejected(command.error),
+    },
     pending: command.busy || opening || transition.pending,
     accept,
   };
