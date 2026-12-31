@@ -954,7 +954,8 @@ describe('the code page', () => {
 
   // Fails if someone lets the library save a session it never stored, which
   // answers 500 to a browser without its cookie; shows one message for every
-  // way the page ends; or leaves the limit's refusal as JSON in the browser.
+  // way the page ends; leaves the limit's refusal as JSON in the browser; or
+  // takes the form from someone who opens the page to type a code.
   it('says how a sign-in ended, and never fails for a browser without cookies', async () => {
     await withApiDatabaseTestFixture(async ({ runtime }) => {
       const app = await localApp(runtime, [], [], {
@@ -972,6 +973,13 @@ describe('the code page', () => {
         });
         expect(stale.status).toBe(400);
         expect(stale.body).toContain('href="/device"');
+        const typing = codePageBrowser(app);
+        const entry = await typing('/device');
+        const found = await typing('/device', {
+          xsrf: entry.xsrf,
+          user_code: code,
+        });
+        expect(found.body).toContain('with this code?');
 
         const browser = codePageBrowser(app);
         const { xsrf } = await browser(link);

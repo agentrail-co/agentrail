@@ -144,13 +144,13 @@ export function userCodeInputPage(
       : codeProblemOf(ctx, out, error);
   let entry = `${form}
 <div class="actions"><button class="primary" type="submit" form="op.deviceInputForm">Continue</button></div>`;
-  // A browser without its session cookie. After a failure the library writes
-  // the form's secret on a session it never stored, then throws on saving it
+  // A failure in a browser without its session cookie: the library writes the
+  // form's secret on a session it never stored, then throws on saving it
   // (helpers/initialize_app.js). Such a form could not be sent either, so the
-  // person opens a fresh one.
-  // The library's types say every session has been stored.
+  // person opens a fresh one, whose session the library does store. Its types
+  // say every session has been.
   const session: { exp?: number } | undefined = ctx.oidc.session;
-  if (session !== undefined && session.exp === undefined) {
+  if (error && session && session.exp === undefined) {
     Reflect.set(session, 'touched', false);
     entry = '<p><a href="/device">Enter the code again</a></p>';
   }
