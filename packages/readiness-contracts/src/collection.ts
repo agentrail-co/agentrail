@@ -13,10 +13,11 @@ import { agentReadinessSurfaceSchema } from './surfaces.js';
 const time = z.iso.datetime({ offset: true });
 
 /**
- * The most one scan may read. What decides a site's score (its entry pages,
- * its index and root files, its API and MCP descriptions, the probes) is read
- * first and never cut; the crawl of its other pages ends at the first of
- * these it reaches.
+ * The most one scan may read. What the checks ask for by its address (the
+ * entry pages, /sitemap.xml, llms.txt and the other root files, the API and
+ * MCP descriptions, the probes, the about, contact, privacy, developers and
+ * pricing pages) is read first and never cut; the crawl of everything else
+ * ends at the first of these it reaches.
  */
 export const agentReadinessReadLimitsSchema = z
   .object({

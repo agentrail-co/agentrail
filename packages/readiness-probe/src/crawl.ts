@@ -53,6 +53,8 @@ interface Item {
   core: boolean;
   /** A root file agents read, fetched in the metadata stage. */
   rootFile: boolean;
+  /** A page a check asks for by its address (`TRUST_PAGES`): no limit cuts it. */
+  companyPage?: boolean;
   /** Read the way agent software reads it: robots.txt is not consulted. */
   direct: boolean;
   /** What the request asks for, when not what its purpose asks for. */
@@ -139,6 +141,15 @@ function bodyRead(item: Item): { read?: 'page' | 'archive' } {
     return item.artifact === 'archive' ? { read: 'archive' } : {};
   return item.purpose === 'content' ? { read: 'page' } : {};
 }
+/** Whether robots.txt kept the scan from reading an address. */
+function refused(o: Observation): boolean {
+  return (
+    o.response.status === null &&
+    (o.reasonCode === 'destination.robots_disallowed' ||
+      o.reasonCode === 'collection.robots_unreachable' ||
+      o.reasonCode === 'collection.robots_match_exhausted')
+  );
+}
 /** Whether a page read is also opened in Chrome: not one that led to a download. */
 function rendered(item: Item, o: Observation): boolean {
   return item.purpose === 'content' && !isNotAPage(o);
@@ -201,7 +212,7 @@ function referencePurpose(link: {
 function referenceItems(
   o: Observation,
   item: Item,
-): { items: Item[]; incomplete: boolean } {
+): { items: Item[]; incomplete: boolean; sitemap?: boolean } {
   const items: Item[] = [];
   const add = (url: string, purpose: Item['purpose'], depth = item.depth + 1) =>
     items.push({
@@ -221,7 +232,7 @@ function referenceItems(
     if (map.state === 'complete' || map.state === 'truncated')
       for (const url of map.locations)
         add(url, map.kind === 'index' ? 'sitemap' : 'content');
-    return { items, incomplete: map.state === 'truncated' };
+    return { items, incomplete: map.state === 'truncated', sitemap: true };
   }
   if (
     type.includes('markdown') ||
@@ -362,6 +373,7 @@ export class CrawlSession {
       (item.entry && !queued.entry) ||
       (item.core && !queued.core) ||
       (item.rootFile && !queued.rootFile) ||
+      (!!item.companyPage && !queued.companyPage) ||
       surfaceIds.size > queued.surfaceIds.length;
     if (more)
       this.wait(kind, {
@@ -369,6 +381,7 @@ export class CrawlSession {
         entry: queued.entry || item.entry,
         core: queued.core || item.core,
         rootFile: queued.rootFile || item.rootFile,
+        companyPage: !!queued.companyPage || !!item.companyPage,
         surfaceIds: [...surfaceIds],
       });
   }
@@ -444,6 +457,7 @@ export class CrawlSession {
         entry: false,
         core: false,
         rootFile: false,
+        companyPage: true,
         direct: false,
       });
   }
@@ -596,14 +610,17 @@ export class CrawlSession {
         ? 'destination.robots_disallowed'
         : 'collection.robots_match_exhausted';
   }
-  private async collectItem(item: Item): Promise<void> {
+  private inScope(item: Item): boolean {
     const target = new URL(item.url),
       protocol = item.purpose !== 'content';
-    if (
-      !item.anywhere &&
-      !this.scope.contains(target, protocol) &&
-      !this.scope.adopt(target, item.surfaceIds, protocol)
-    ) {
+    return (
+      !!item.anywhere ||
+      this.scope.contains(target, protocol) ||
+      this.scope.adopt(target, item.surfaceIds, protocol)
+    );
+  }
+  private async collectItem(item: Item): Promise<void> {
+    if (!this.inScope(item)) {
       this.coverage(item, 'destination.out_of_scope');
       return;
     }
@@ -633,6 +650,8 @@ export class CrawlSession {
       this.context,
       (url, previous) => this.admission(item, url, previous),
     );
+    if (item.purpose === 'content' && refused(o))
+      this.context.allowance?.pageRefused();
     if (item.entry) this.scope.land(item.surfaceIds, new URL(o.finalUrl));
     this.keep({
       ...o,
@@ -701,10 +720,8 @@ export class CrawlSession {
       this.coverage(item, 'collection.reference_expansion_exhausted');
     const { allowance } = this.context;
     for (const next of references.items) {
-      // Only an XML sitemap's addresses are counted: a page's own links are
-      // bounded by the pages opened.
-      if (item.purpose === 'sitemap' && allowance?.takeSitemapUrl() === false)
-        break;
+      // A page's own links are bounded by the pages opened.
+      if (references.sitemap && allowance?.takeSitemapUrl() === false) break;
       this.enqueue(next);
     }
   }
@@ -720,6 +737,10 @@ export class CrawlSession {
       Number(b.entry) - Number(a.entry) ||
       Number(b.core) - Number(a.core) ||
       Number(b.rootFile) - Number(a.rootFile) ||
+      // With limits these pages are read before what the limits may cut.
+      (this.context.allowance
+        ? Number(!!b.companyPage) - Number(!!a.companyPage)
+        : 0) ||
       sampled(a) - sampled(b) ||
       a.depth - b.depth ||
       (a.url < b.url ? -1 : a.url > b.url ? 1 : 0)
@@ -771,7 +792,8 @@ export class CrawlSession {
           await Promise.race(active);
           continue;
         }
-        const item = this.take(accept);
+        let item = this.take(accept);
+        while (item && !this.inScope(item)) item = this.take(accept);
         if (item) {
           allowance.reached = true;
           this.coverage(item, 'collection.limit_exhausted');
@@ -962,6 +984,8 @@ export class CrawlSession {
     const offset = this.observed.length;
     this.onKept = each;
     try {
+      if (this.context.allowance)
+        await this.drain((item) => !!item.companyPage);
       await this.drain(() => true, this.context.allowance);
     } finally {
       this.onKept = undefined;

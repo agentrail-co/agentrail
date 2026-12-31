@@ -19,8 +19,14 @@ export class ReadAllowance {
     this.evidenceBytes += Buffer.byteLength(evidenceLine(observation));
   }
 
+  /** Counted as its read begins, so pages read at once cannot pass the limit. */
   pageOpened(): void {
     this.pages++;
+  }
+
+  /** robots.txt refused it: it was not opened after all. */
+  pageRefused(): void {
+    this.pages--;
   }
 
   /** Whether one more address may be taken from a sitemap; counts it if so. */

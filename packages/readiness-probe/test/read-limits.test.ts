@@ -6,30 +6,64 @@ import { expect, it } from 'vitest';
 import { collectAudit } from '../src/audit.js';
 import { SITE, siteOf } from './support/site.js';
 
-const PAGES = Array.from({ length: 40 }, (_, n) => `/p/${String(n)}`);
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, n) => `/p/${String(from + n)}`);
+const PAGES = range(0, 40);
 const PAGE = `<!doctype html><title>Page</title><p>${'word '.repeat(2_000)}</p>`;
 const NO_LIMIT = { pages: 1e9, evidenceBytes: 1e9, sitemapUrls: 1e9 };
+const OPENAPI = JSON.stringify({
+  openapi: '3.1.0',
+  info: { title: 'Example', version: '1' },
+  paths: {},
+});
+const sitemap = (paths: readonly string[]) =>
+  [
+    'application/xml',
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths
+      .map((path) => `<url><loc>${SITE}${path}</loc></url>`)
+      .join('')}</urlset>`,
+  ] as const;
 
-/** A site of 40 pages of about 10 KB each, all listed in its sitemap. */
+/** What the checks ask for by its address. */
+const ASKED_FOR = [
+  '/robots.txt',
+  '/',
+  '/sitemap.xml',
+  '/llms.txt',
+  '/openapi.json',
+  '/about',
+  '/pricing',
+];
+
+/**
+ * A site of 40 pages of about 10 KB each. Half are in its sitemap, a quarter
+ * in a sitemap its homepage links as a page, a quarter in one only robots.txt
+ * names. The homepage also links 30 addresses robots.txt refuses.
+ */
 async function scan(limits?: AgentReadinessReadLimits) {
+  const refused = Array.from({ length: 30 }, (_, n) => `/account/${String(n)}`);
   const context = siteOf({
-    '/robots.txt': ['text/plain', 'User-agent: *\nAllow: /\n'],
-    '/': ['text/html', '<!doctype html><title>Example</title>'],
+    '/robots.txt': [
+      'text/plain',
+      `User-agent: *\nDisallow: /account/\nSitemap: ${SITE}/z/named.xml\n`,
+    ],
+    '/': [
+      'text/html',
+      `<!doctype html><title>Example</title>${[...refused, '/linked.xml']
+        .map((path) => `<a href="${path}">Link</a>`)
+        .join('')}`,
+    ],
     '/llms.txt': ['text/plain', '# Example\n'],
-    '/openapi.json': [
-      'application/json',
-      JSON.stringify({
-        openapi: '3.1.0',
-        info: { title: 'Example', version: '1' },
-        paths: {},
-      }),
+    '/openapi.json': ['application/json', OPENAPI],
+    '/about': [
+      'text/html',
+      '<!doctype html><title>About</title><link rel="service-desc" href="/late.json">',
     ],
-    '/sitemap.xml': [
-      'application/xml',
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PAGES.map(
-        (path) => `<url><loc>${SITE}${path}</loc></url>`,
-      ).join('')}</urlset>`,
-    ],
+    '/late.json': ['application/json', OPENAPI],
+    '/pricing': ['text/html', '<!doctype html><title>Pricing</title>'],
+    '/sitemap.xml': sitemap(range(0, 20)),
+    '/linked.xml': sitemap(range(20, 30)),
+    '/z/named.xml': sitemap(range(30, 40)),
     ...Object.fromEntries(
       PAGES.map((path) => [path, ['text/html', PAGE] as const]),
     ),
@@ -38,71 +72,73 @@ async function scan(limits?: AgentReadinessReadLimits) {
     [{ id: 'website', kind: 'website', url: `${SITE}/` }],
     context,
   );
-  const read = (o: Observation) => o.response.status === 200;
   const paths = new Set(
-    observations.filter(read).map((o) => new URL(o.requestedUrl).pathname),
+    observations
+      .filter((o: Observation) => o.response.status === 200)
+      .map((o) => new URL(o.requestedUrl).pathname),
   );
   return {
     pages: PAGES.filter((path) => paths.has(path)).length,
-    files: [
-      '/robots.txt',
-      '/',
-      '/llms.txt',
-      '/sitemap.xml',
-      '/openapi.json',
-    ].filter((path) => paths.has(path)),
+    missing: ASKED_FOR.filter((path) => !paths.has(path)),
+    late: paths.has('/late.json'),
+    namedSitemap: paths.has('/z/named.xml'),
     reached: context.allowance?.reached,
-    unread: observations
-      .map((o) => o.reasonCode)
-      .filter((reason) => reason === 'collection.limit_exhausted').length,
   };
 }
 
-const EVERY_FILE = [
-  '/robots.txt',
-  '/',
-  '/llms.txt',
-  '/sitemap.xml',
-  '/openapi.json',
-];
-
 it.each<
-  [string, Partial<AgentReadinessReadLimits>, { min: number; max: number }]
+  [
+    string,
+    Partial<AgentReadinessReadLimits>,
+    { pages: readonly [number, number]; late: boolean; namedSitemap?: boolean },
+  ]
 >([
-  // The entry page and the five pages a company's facts live on are pages too.
-  ['pages', { pages: 16 }, { min: 10, max: 10 }],
-  // The entry page spends it: the files read after it are read all the same.
-  ['a single page', { pages: 1 }, { min: 0, max: 0 }],
+  // The homepage, the five company pages and the linked sitemap are pages
+  // too; the 30 addresses robots.txt refuses are not.
+  ['pages', { pages: 17 }, { pages: [10, 10], late: true }],
+  ['a single page', { pages: 1 }, { pages: [0, 0], late: true }],
   // Four pages are read at once, so up to three more end after the limit.
-  ['evidence', { evidenceBytes: 150_000 }, { min: 1, max: 20 }],
-  ['sitemap addresses', { sitemapUrls: 12 }, { min: 12, max: 12 }],
+  ['evidence', { evidenceBytes: 150_000 }, { pages: [1, 20], late: false }],
+  // Spent before the crawl begins.
+  ['a byte of evidence', { evidenceBytes: 1 }, { pages: [0, 0], late: false }],
+  // Whichever way a sitemap was found; one not yet read is left.
+  [
+    'sitemap addresses',
+    { sitemapUrls: 12 },
+    { pages: [12, 12], late: true, namedSitemap: false },
+  ],
+  [
+    'sitemap addresses past the first',
+    { sitemapUrls: 25 },
+    { pages: [25, 25], late: true },
+  ],
 ])(
-  'ends the crawl at the limit on %s, with every file the score rests on read',
+  'ends the crawl at the limit on %s, with everything the checks ask for by its address read',
   async (_, limit, expected) => {
     // Fails if someone stops counting what a scan reads (a large site then
-    // runs the collector out of memory), or lets a limit cut what is read
-    // before the crawl (the site is then scored on files nobody asked for).
+    // runs the collector out of memory), counts what it did not, or lets a
+    // limit cut what the checks ask for by its address: a page never opened
+    // is then judged missing.
     const cut = await scan({ ...NO_LIMIT, ...limit });
-    expect(cut.pages).toBeGreaterThanOrEqual(expected.min);
-    expect(cut.pages).toBeLessThanOrEqual(expected.max);
-    expect(cut.files).toEqual(EVERY_FILE);
+    expect(cut.missing).toEqual([]);
+    expect(cut.pages).toBeGreaterThanOrEqual(expected.pages[0]);
+    expect(cut.pages).toBeLessThanOrEqual(expected.pages[1]);
+    expect(cut.late).toBe(expected.late);
+    if (expected.namedSitemap !== undefined)
+      expect(cut.namedSitemap).toBe(expected.namedSitemap);
     expect(cut.reached).toBe(true);
   },
 );
 
-it('reads the whole site when nothing limits it, and does not say it was cut when no limit left anything unread', async () => {
+it('reads the whole site when nothing limits it, and says a limit was reached only when it left something unread', async () => {
   // Fails if someone bounds a scan that was given no limits (a workspace's),
-  // or reports a limit a scan never reached.
-  expect(await scan()).toEqual({
+  // or reports a limit that cut nothing.
+  const whole = {
     pages: PAGES.length,
-    files: EVERY_FILE,
-    reached: undefined,
-    unread: 0,
-  });
-  expect(await scan(NO_LIMIT)).toEqual({
-    pages: PAGES.length,
-    files: EVERY_FILE,
-    reached: false,
-    unread: 0,
-  });
+    missing: [],
+    late: true,
+    namedSitemap: true,
+  };
+  expect(await scan()).toEqual({ ...whole, reached: undefined });
+  expect(await scan(NO_LIMIT)).toEqual({ ...whole, reached: false });
 });
