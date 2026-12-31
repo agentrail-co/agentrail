@@ -26,7 +26,7 @@ function invitationFailure(error: unknown) {
 
 export function AcceptInvitationScreen({ token }: { token: string }) {
   const identity = useIdentity();
-  const { command, pending, accept } = useAcceptInvitation(token);
+  const { command, pending, accept } = useAcceptInvitation();
   const [changingAccount, startAccountChange] = useTransition();
   const recovering = Boolean(command.operation) || command.uncertain;
   const busy = pending || changingAccount;
@@ -62,7 +62,7 @@ export function AcceptInvitationScreen({ token }: { token: string }) {
           busy={busy}
           recovering={recovering}
           unavailable={Boolean(failure)}
-          accept={accept}
+          accept={() => accept({ token })}
         />
       }
     >

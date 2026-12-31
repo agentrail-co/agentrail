@@ -72,24 +72,27 @@ const invitationId = '55555555-5555-4555-8555-555555555555';
 
 describe('invitation route outcome mapping', () => {
   it.each([
-    ['pending', 202, { kind: 'pending', operation: pendingBody }],
-  ] as const)('accept -> %s -> %i', async (_kind, status, outcome) => {
+    ['/v1/invitations/accept', { token: 'invitation-token' }],
+    [`/v1/invitations/${invitationId}/accept`, undefined],
+  ] as const)('POST %s -> pending -> 202', async (url, payload) => {
+    const outcome = { kind: 'pending', operation: pendingBody } as const;
     const app = await appWith((instance) =>
       instance.register(invitationRoutes, {
         invitationService: {
           accept: () => Promise.resolve(outcome),
+          acceptPending: () => Promise.resolve(outcome),
         } as never,
       }),
     );
     const response = await app.inject({
       method: 'POST',
-      url: '/v1/invitations/accept',
+      url,
       headers,
-      payload: { token: 'invitation-token' },
+      ...(payload ? { payload } : {}),
     });
 
-    expect(response.statusCode).toBe(status);
-    expect(response.json()).toEqual(Object.values(outcome)[1]);
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual(pendingBody);
     await app.close();
   });
 

@@ -8,6 +8,8 @@ import {
 import type { Api } from '../client';
 import type { CommandExecutor } from '../commands/use-command';
 export type InvitationAction = 'resend' | 'revoke' | 'decline';
+/** The emailed link's token, or the ID of one in the person's own list. */
+export type InvitationToAccept = { token: string } | { invitationId: string };
 export const getPersonalInvitations = (
   api: Api,
   cursor: string,
@@ -40,11 +42,20 @@ export const changeInvitation = (
     invitationResponseSchema,
     { method: 'POST' },
   );
-export const acceptInvitation = (execute: CommandExecutor, token: string) =>
-  execute('/v1/invitations/accept', invitationAcceptanceResponseSchema, {
-    method: 'POST',
-    body: { token },
-  });
+export const acceptInvitation = (
+  execute: CommandExecutor,
+  invitation: InvitationToAccept,
+) =>
+  'token' in invitation
+    ? execute('/v1/invitations/accept', invitationAcceptanceResponseSchema, {
+        method: 'POST',
+        body: { token: invitation.token },
+      })
+    : execute(
+        `/v1/invitations/${invitation.invitationId}/accept`,
+        invitationAcceptanceResponseSchema,
+        { method: 'POST' },
+      );
 
 // The link the invitation email carries, read on request and never stored.
 export const getInvitationLink = (

@@ -14,13 +14,18 @@ import { buildStatusChange } from '../../domain/lifecycle-fields.js';
 import { normalizeEmail } from '../../domain/normalize-email.js';
 import { CHANGE_IN_PROGRESS_MESSAGE } from '../../errors/conflict-messages.js';
 import { isPostgreSqlError } from '../../errors/database-error.js';
-import { ConflictError, TerminalThirdPartyError } from '../../errors/index.js';
+import {
+  ConflictError,
+  recordNotFound,
+  TerminalThirdPartyError,
+} from '../../errors/index.js';
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import type { ExternalAuthInvitation } from '../../ports/external-auth.js';
 import { requireConfirmedInvitationAcceptance } from './external-invitation-validation.js';
 import {
   findAcceptanceContext,
   findInvitationByExternalAuthId,
+  findInvitationByIdAndEmail,
   findMemberResponse,
   findMembershipByUser,
   findUser,
@@ -138,10 +143,80 @@ async function buildAcceptanceResult(
   };
 }
 
+/** Accepts the invitation whose emailed link carried this token. */
 export async function acceptInvitation(
   context: InvitationWorkflowContext,
   identity: IdentityContext,
   request: InvitationAcceptanceRequest,
+  idempotencyKey: string,
+): Promise<InvitationAcceptOutcome> {
+  let externalInvitation: ExternalAuthInvitation;
+  try {
+    externalInvitation = await context.externalAuth.getInvitationByToken(
+      request.token,
+    );
+  } catch (error) {
+    return translateAcceptanceLookupFailure(error);
+  }
+  const localInvitation = await findInvitationByExternalAuthId(
+    context.database,
+    externalInvitation.externalAuthId,
+  );
+  return acceptResolvedInvitation(
+    context,
+    identity,
+    { externalInvitation, localInvitation },
+    idempotencyKey,
+  );
+}
+
+/**
+ * Accepts an invitation from the person's own list. No token is presented:
+ * the ID resolves only among invitations to the signed-in email, and anyone
+ * else's answers as not found.
+ */
+export async function acceptPendingInvitation(
+  context: InvitationWorkflowContext,
+  identity: IdentityContext,
+  invitationId: string,
+  idempotencyKey: string,
+): Promise<InvitationAcceptOutcome> {
+  const actor = await findUser(context.database, identity.userId);
+  if (!actor) throw recordNotFound('invitation');
+  const localInvitation = await findInvitationByIdAndEmail(context.database, {
+    invitationId,
+    email: actor.email,
+  });
+  if (!localInvitation) throw recordNotFound('invitation');
+  if (!localInvitation.external_auth_id) {
+    throw new ConflictError(INVITATION_NOT_ACCEPTABLE_MESSAGE);
+  }
+  let externalInvitation: ExternalAuthInvitation;
+  try {
+    externalInvitation = await context.externalAuth.getInvitation(
+      localInvitation.external_auth_id,
+    );
+  } catch (error) {
+    return translateAcceptanceLookupFailure(error);
+  }
+  return acceptResolvedInvitation(
+    context,
+    identity,
+    { externalInvitation, localInvitation },
+    idempotencyKey,
+  );
+}
+
+async function acceptResolvedInvitation(
+  context: InvitationWorkflowContext,
+  identity: IdentityContext,
+  {
+    externalInvitation,
+    localInvitation,
+  }: {
+    externalInvitation: ExternalAuthInvitation;
+    localInvitation: InvitationRow | undefined;
+  },
   idempotencyKey: string,
 ): Promise<InvitationAcceptOutcome> {
   const {
@@ -155,16 +230,6 @@ export async function acceptInvitation(
     scheduleRecovery,
     renew,
   } = context;
-  let externalInvitation: ExternalAuthInvitation;
-  try {
-    externalInvitation = await externalAuth.getInvitationByToken(request.token);
-  } catch (error) {
-    return translateAcceptanceLookupFailure(error);
-  }
-  const localInvitation = await findInvitationByExternalAuthId(
-    database,
-    externalInvitation.externalAuthId,
-  );
   let externalUser;
   try {
     externalUser = await externalAuth.getUser(
