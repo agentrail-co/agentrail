@@ -69,7 +69,7 @@ async function scan(limits?: AgentReadinessReadLimits) {
     // Four of the company pages are on another host, whose robots.txt names a
     // root file: that file waits before the fifth.
     ...Object.fromEntries(
-      MOVED.flatMap((path) => [
+      MOVED.flatMap((path): [string, readonly [string, string]][] => [
         [path, ['redirect', OTHER + path] as const],
         [
           OTHER + path,
