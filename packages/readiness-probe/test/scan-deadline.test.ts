@@ -94,9 +94,13 @@ it(
           o.requestedUrl.startsWith(`${SITE}/s/`) && o.state === 'complete',
       ),
     ).toHaveLength(4);
-    expect(kept.some((o) => o.requestedUrl.startsWith(`${SITE}/places/`))).toBe(
-      true,
-    );
+    expect(
+      kept.some(
+        (o) =>
+          o.requestedUrl.startsWith(`${SITE}/places/`) &&
+          o.response.status === 404,
+      ),
+    ).toBe(true);
   },
 );
 

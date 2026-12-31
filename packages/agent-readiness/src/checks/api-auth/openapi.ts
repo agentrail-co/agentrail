@@ -100,6 +100,8 @@ export function inspectReferences(
   value: unknown,
   o: Observation,
   bundle?: Pick<CaptureBundle, 'observations'>,
+  /** Files already parsed, for a caller that inspects many descriptions. */
+  parsedFiles = new WeakMap<Observation, ReturnType<typeof document>>(),
 ): ReferenceInspection {
   const version = openapiVersion(value);
   if (!version)
@@ -144,7 +146,8 @@ export function inspectReferences(
       refuse('openapi.reference_unobserved');
       return;
     }
-    const parsed = document(captured, true);
+    const parsed = parsedFiles.get(captured) ?? document(captured, true);
+    parsedFiles.set(captured, parsed);
     if (parsed.reason) {
       refuse(parsed.reason);
       return;

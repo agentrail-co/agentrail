@@ -62,3 +62,31 @@ it('parses a file a description refers to many times once when it is not a docum
   expect(single.reason).toBe('metadata.invalid_document');
   expect(once(200)).toEqual(single);
 });
+
+it('parses a file several descriptions refer to once for all of them', () => {
+  // Fails if someone parses a shared file again for each description: an API
+  // directory of many descriptions then holds the scan past its deadline.
+  const shared = file('/shared.yaml', 'Example:\n  type: object\n');
+  const readsOf = (descriptions: number) => {
+    shared.bodyRead.mockClear();
+    const parsedFiles = new WeakMap();
+    for (let n = 0; n < descriptions; n++) {
+      const { reason } = inspectReferences(
+        {
+          openapi: '3.1.0',
+          info: { title: 'Example', version: '1' },
+          paths: {},
+          components: {
+            schemas: { A: { $ref: `${SITE}/shared.yaml#/Example` } },
+          },
+        },
+        file(`/${String(n)}.json`, '').observation,
+        { observations: [shared.observation] },
+        parsedFiles,
+      );
+      expect(reason).toBeNull();
+    }
+    return shared.bodyRead.mock.calls.length;
+  };
+  expect(readsOf(5)).toBe(readsOf(1));
+});

@@ -609,6 +609,8 @@ export async function collectMetadataGraph(
   // that link one description: a site with 64 such pages was still sorting
   // it eight minutes after its last page was read.
   const followed = new Map<string, number>();
+  // A file several descriptions refer to is parsed once for all of them.
+  const parsedFiles = new WeakMap<Observation, ReturnType<typeof document>>();
   // What a description refers to, found again only once something new was
   // read. The expanded copy of the description is not kept with it.
   const inspected = new Map<
@@ -643,9 +645,12 @@ export async function collectMetadataGraph(
       const known = inspected.get(group);
       let refs = known?.reads === reads ? known.refs : null;
       if (!refs && !parsed.reason) {
-        const { reason, edges } = inspectReferences(parsed.value, root, {
-          observations,
-        });
+        const { reason, edges } = inspectReferences(
+          parsed.value,
+          root,
+          { observations },
+          parsedFiles,
+        );
         const follows = edges.flatMap((edge): FileReference[] => {
           const source = byId.get(edge.sourceObservationId);
           const url = publicLinkUrl(edge.url),

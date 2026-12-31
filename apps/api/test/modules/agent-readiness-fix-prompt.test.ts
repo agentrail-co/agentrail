@@ -87,10 +87,27 @@ it('writes a fix prompt for a finding that rests on a page seen in Chrome and an
   );
 });
 
-it('refuses a page read in full whose body is lost', () => {
+it.each([
+  ['a page', { kind: 'http', payload: null }],
+  [
+    'an auth.md',
+    {
+      kind: 'protocol',
+      payload: {
+        metadata: {
+          operation: 'auth.instructions',
+          sourceObservationId: 'home',
+          contextUrl: PAGE,
+          expectedIdentifier: null,
+          advertised: true,
+        },
+      },
+    },
+  ],
+] as const)('refuses %s read in full whose body is lost', (_, read) => {
   // Fails if someone answers for any evidence without a body: a lost one then
-  // reads as a page with nothing on it, and nobody is told.
-  expect(() =>
-    inputFor([bodiless('home', { kind: 'http', payload: null })]),
-  ).toThrow('Reading a response body failed: the evidence holds none');
+  // reads as a file with nothing in it, and nobody is told.
+  expect(() => inputFor([bodiless('home', read)])).toThrow(
+    'Reading a response body failed: the evidence holds none',
+  );
 });
