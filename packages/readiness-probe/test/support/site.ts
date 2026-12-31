@@ -23,7 +23,7 @@ export function siteOf(
             : new Response('Not found', { status: 404 }),
       );
     },
-    lookup: () => Promise.resolve(['93.184.216.34']),
+    lookup: () => Promise.resolve([]),
     dnsServer: { address: '127.0.0.1', port: 9 },
   };
   return (budgetMs: number, limits?: AgentReadinessReadLimits) =>
