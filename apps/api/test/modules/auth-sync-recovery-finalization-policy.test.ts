@@ -250,6 +250,11 @@ describe('canFinalizeRecovery: invitation', () => {
   it.each([
     ['accept a pending invitation', {}, true],
     [
+      'accept an invitation marked expired first',
+      { invitation: invitation({ status: 'expired' }) },
+      true,
+    ],
+    [
       'accept a revoked invitation',
       { invitation: invitation({ status: 'revoked' }) },
       false,

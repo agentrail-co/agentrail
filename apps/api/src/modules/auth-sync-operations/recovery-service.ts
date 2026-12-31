@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { DatabaseRuntime } from '@agentrail/db';
+import type { DatabaseExecutor, DatabaseRuntime } from '@agentrail/db';
 
 import { auditWriter, type AuditWriter } from '../../audit/audit-writer.js';
 import {
@@ -17,6 +17,7 @@ import { buildStatusChange } from '../../domain/lifecycle-fields.js';
 import {
   finalizeInvitationPending,
   lockActiveOrganization,
+  markInvitationFailed,
 } from '../invitations/repository.js';
 import { invitationExpiryFor } from '../invitations/expiry-policy.js';
 import type {
@@ -220,11 +221,48 @@ export function createAuthSyncOperationRecoveryService(input: {
         `Recovering a WorkOS change failed: it cannot go ahead (${errorCode}), and an earlier attempt may already have reached WorkOS`,
       );
     }
+    await recordFailure(operation, ownerToken, errorCode, (tx) =>
+      lockAndValidateFinalizationResource(tx, operation),
+    );
+  }
+
+  // The caller has the evidence, so what we hold is not consulted again.
+  function failSettled(
+    operation: AuthSyncOperation,
+    ownerToken: string,
+    errorCode: string,
+  ): Promise<void> {
+    return recordFailure(operation, ownerToken, errorCode, () =>
+      Promise.resolve(true),
+    );
+  }
+
+  async function recordFailure(
+    operation: AuthSyncOperation,
+    ownerToken: string,
+    errorCode: string,
+    mayFail: (tx: DatabaseExecutor) => Promise<boolean>,
+  ): Promise<void> {
+    if (operation.status === 'failed' || operation.status === 'succeeded') {
+      throw new AuthSyncLeaseLostError();
+    }
     const expectedStatus = operation.status;
     const at = now();
     await input.database.transaction().execute(async (tx) => {
-      if (!(await lockAndValidateFinalizationResource(tx, operation))) {
+      if (!(await mayFail(tx))) {
         throw new AuthSyncLeaseLostError();
+      }
+      // Never sent, so it must not hold the person's one live invitation, nor
+      // keep an older acceptance waiting to see whether it is sent.
+      if (operation.action === 'invitation_issue') {
+        await markInvitationFailed(tx, {
+          invitationId: operation.resourceId,
+          lifecycle: buildStatusChange({
+            status: 'failed',
+            changedBy: null,
+            now: at,
+          }),
+        });
       }
       await operations.markFailedAfterRecovery(tx, {
         operationId: operation.id,
@@ -335,6 +373,7 @@ export function createAuthSyncOperationRecoveryService(input: {
     resumeProviderWrite,
     reschedule,
     fail,
+    failSettled,
     finalizeInvitation,
     finalizeOperation,
   };

@@ -2,7 +2,10 @@ import type { DatabaseExecutor } from '@agentrail/db';
 
 import type { AuditWriter } from '../../audit/audit-writer.js';
 import { buildStatusChange } from '../../domain/lifecycle-fields.js';
-import { expireElapsedInvitations } from './repository.js';
+import {
+  expireElapsedInvitations,
+  lockOrganizationWithElapsedInvitations,
+} from './repository.js';
 
 const INVITATION_EXPIRED = 'invitation.expired';
 const INVITATION_EXPIRY_ACTOR = 'invitation_expiry_projection';
@@ -15,6 +18,7 @@ export async function expireInvitationsWithAudit(
     audits: AuditWriter;
   },
 ): Promise<void> {
+  if (!(await lockOrganizationWithElapsedInvitations(executor, input))) return;
   const expired = await expireElapsedInvitations(executor, {
     orgId: input.orgId,
     now: input.now,

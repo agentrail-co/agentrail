@@ -55,6 +55,9 @@ describe('last-admin concurrency', () => {
       };
       const service = createInvitationService({
         database: runtime.db,
+        reportFailure: (error) => {
+          throw error;
+        },
         externalAuth: createExternalAuthStub({
           createInvitation: () => {
             providerCalls += 1;
