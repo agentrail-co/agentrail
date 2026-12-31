@@ -1,4 +1,5 @@
 import {
+  MCP_SESSION_PREFIX,
   RULE_NAMES,
   isMcpTransportDiagnostic,
   journeyIdOf,
@@ -161,6 +162,22 @@ function groupsBy(
 }
 
 /**
+ * When a step stops counting as active for an idle-bounded session. A
+ * Streamable HTTP `GET` SSE stream on an MCP session stays open for hours
+ * while nothing is happening on it, so it joins by its start time without
+ * extending the session's active watermark to its end.
+ */
+function activeEndOf(event: LinkageEvent, key: string): number {
+  if (
+    key.startsWith(MCP_SESSION_PREFIX) &&
+    event.surface === 'http' &&
+    event.http?.method === 'GET'
+  )
+    return event.start;
+  return event.end ?? event.start;
+}
+
+/**
  * A key shared by several events: chained in order, each with the next.
  * Where `endsWhenIdle` names the key, a step that starts more than
  * `CONSENT_IDLE_MS` after the latest end before it is not chained: an
@@ -181,7 +198,7 @@ function chainShared(
       const from = group[at - 1];
       const to = group[at];
       if (from === undefined || to === undefined) continue;
-      activeUntil = Math.max(activeUntil, from.end ?? from.start);
+      activeUntil = Math.max(activeUntil, activeEndOf(from, value));
       if (idleEnds && to.start - activeUntil > CONSENT_IDLE_MS) continue;
       links.add({
         rule,

@@ -875,6 +875,12 @@ describe('a crawler', () => {
       basis: 'declared',
       signedIn: false,
     });
+    expect(actorOf([step({ userAgent: 'GrokBot-LinkPreview/1.0' })])).toEqual({
+      kind: 'crawler',
+      name: 'GrokBot-LinkPreview',
+      basis: 'declared',
+      signedIn: false,
+    });
     expect(
       actorOf([
         step({
@@ -1383,6 +1389,11 @@ describe('personal agents', () => {
       'Grok Bot’s browser, signed by Cursor',
       signedBy('https://cursorusercontent.com', LINUX_CHROME(151)),
       { kind: 'agent', name: 'Cursor', basis: 'verified' },
+    ],
+    [
+      'Muse, by its personal-agent token',
+      step({ userAgent: 'Muse-PersonalAgent/0.3' }),
+      { kind: 'agent', name: 'Muse', basis: 'declared' },
     ],
     [
       'Muse, signed',

@@ -1,5 +1,8 @@
 import type { DatabaseRuntime } from '@agentrail/db';
-import { CLI_SESSION_PREFIX } from '@agentrail/capture-schema';
+import {
+  CLI_SESSION_PREFIX,
+  MCP_SESSION_PREFIX,
+} from '@agentrail/capture-schema';
 
 import { classifyClient, cliOf } from './classify.js';
 import {
@@ -26,23 +29,23 @@ export interface AgentToolCallsReclassifyService {
   }): Promise<ReclassifyChunkOutcome>;
 }
 
-async function reclassifyOnePage(
-  db: DatabaseRuntime['db'],
-  pageSize: number,
-): Promise<{
-  readonly read: number;
-  readonly classed: number;
-  readonly deleted: number;
-}> {
-  const rows = await findStaleToolCalls(db, pageSize);
-  if (rows.length === 0) return { read: 0, classed: 0, deleted: 0 };
-
+/**
+ * Decides which stale `agent_tool_calls` rows stay (with their updated
+ * classification) and which are deleted because they no longer belong on their
+ * surface. SDK-reported CLI rows may carry either a `cli:` session or, when a
+ * customer's CLI spoke MCP over HTTP, an `mcp:` session that took precedence.
+ */
+export function planReclassification(rows: readonly StaleToolCallRow[]): {
+  readonly updates: ReclassifiedToolCallUpdate[];
+  readonly gone: StaleToolCallRow[];
+} {
   const gone: StaleToolCallRow[] = [];
   const updates: ReclassifiedToolCallUpdate[] = [];
   for (const row of rows) {
     const isCliSdkRow =
       row.surface === 'cli' &&
-      row.session_id?.startsWith(CLI_SESSION_PREFIX) === true;
+      (row.session_id?.startsWith(CLI_SESSION_PREFIX) === true ||
+        row.session_id?.startsWith(MCP_SESSION_PREFIX) === true);
     if (
       row.surface === 'cli' &&
       !isCliSdkRow &&
@@ -66,6 +69,21 @@ async function reclassifyOnePage(
         : classified.harness,
     });
   }
+  return { updates, gone };
+}
+
+async function reclassifyOnePage(
+  db: DatabaseRuntime['db'],
+  pageSize: number,
+): Promise<{
+  readonly read: number;
+  readonly classed: number;
+  readonly deleted: number;
+}> {
+  const rows = await findStaleToolCalls(db, pageSize);
+  if (rows.length === 0) return { read: 0, classed: 0, deleted: 0 };
+
+  const { updates, gone } = planReclassification(rows);
 
   await db.transaction().execute(async (tx) => {
     await deleteReclassifiedToolCalls(tx, gone);
