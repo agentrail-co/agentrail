@@ -11,6 +11,7 @@ import {
 } from '@agentrail/contracts';
 import {
   executionDetailCopy,
+  executionResultsCopy,
   runAgainCopy,
 } from '../../features/executions/copy';
 import { ExecutionScreen } from '../../features/executions/execution-screen';
@@ -180,6 +181,7 @@ describe('run journey', () => {
       role: 'member',
     };
     mocked.pathname = `/executions/${RUN}`;
+    window.history.replaceState(null, '', mocked.pathname);
     mocked.search = () => '';
     served = journey;
     prepareDom();
@@ -235,7 +237,37 @@ describe('run journey', () => {
     await settle();
   }
 
+  it('formats the final answer on Result, including bold text and tables', async () => {
+    let container: HTMLElement;
+    ({ container, unmount } = await render(<ExecutionScreen runId={RUN} />));
+    await settle();
+    const answer = [...container.querySelectorAll('section')].find(
+      (section) =>
+        section.querySelector('h2')?.textContent ===
+        executionResultsCopy.finalAnswer,
+    );
+    expect(answer?.querySelector('strong')?.textContent).toBe('Invoice emails');
+    expect(answer?.querySelector('table td:last-child')?.textContent).toBe(
+      'Passed',
+    );
+  });
+
+  it('returns to the list with its filters and page but without run controls', async () => {
+    const query =
+      'status=finished&q=mail+%26+invoice&range=7d&page=2&pageSize=10';
+    mocked.search = () =>
+      `?${query}&attempt=1&tab=results&kinds=msg&network=1&step=26&settings=1`;
+    let container: HTMLElement;
+    ({ container, unmount } = await render(<ExecutionScreen runId={RUN} />));
+    await settle();
+    expect(
+      button(container, executionDetailCopy.allExecutions).getAttribute('href'),
+    ).toBe(`/executions?${query}`);
+  });
+
   it('opens the log at a journey step, on the attempt the journey read', async () => {
+    window.history.replaceState(null, '', `/executions/${RUN}?status=finished`);
+    mocked.search = () => window.location.search;
     let container: HTMLElement;
     ({ container, unmount } = await render(<ExecutionScreen runId={RUN} />));
     await settle();
@@ -252,7 +284,7 @@ describe('run journey', () => {
     await click(lint);
     const link = button(container, 'Open in log at step 19');
     expect(link.getAttribute('href')).toBe(
-      `/executions/${RUN}?attempt=1&step=19`,
+      `/executions/${RUN}?attempt=1&step=19&status=finished`,
     );
 
     await follow(link);

@@ -16,6 +16,11 @@ import { lookupJson, readAnswer } from './request.js';
 
 const API = 'https://api.parallel.ai/';
 const RESULTS = 10;
+/**
+ * `fast` ($1 / 1,000 requests vs $5 / 1,000 for default `advanced`): readiness
+ * checks only inspect each result's URL and title and discard excerpts.
+ */
+const SEARCH_MODE = 'fast';
 
 export interface ParallelSearchConfig {
   readonly apiKey: string;
@@ -69,15 +74,18 @@ async function search(
 ): Promise<LookupAnswer<'brand-search'>> {
   const response = await lookupJson({
     provider: 'Parallel',
-    url: new URL('v1beta/search', config.baseUrl ?? API),
+    url: new URL('v1/search', config.baseUrl ?? API),
     requestTimeoutMs: config.requestTimeoutMs,
     method: 'POST',
     headers: {
       'x-api-key': config.apiKey,
       'content-type': 'application/json',
-      'parallel-beta': 'search-extract-2025-10-10',
     },
-    body: JSON.stringify({ ...request, max_results: RESULTS }),
+    body: JSON.stringify({
+      ...request,
+      mode: SEARCH_MODE,
+      advanced_settings: { max_results: RESULTS },
+    }),
     refusal,
   });
   const { results } = readAnswer('Parallel', searchSchema, response);
