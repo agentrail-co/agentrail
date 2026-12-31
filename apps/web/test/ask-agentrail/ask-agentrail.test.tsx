@@ -3,8 +3,10 @@ import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi, describe } from 'vitest';
 import { Home } from 'lucide-react';
+import { conversationQuestionRequestSchema } from '@agentrail/contracts';
 import { ChatProvider, useChat } from '../../features/ask-agentrail/chat-state';
 import { CoonComposer } from '../../features/ask-agentrail/coon-composer';
+import { useChatPageRecord } from '../../features/ask-agentrail/page-record';
 import { ApprovalCard } from '../../features/ask-agentrail/approval-card';
 import { HomeComposer } from '../../features/home/home-composer';
 import { TooltipProvider } from '@agentrail/ui/components/tooltip';
@@ -102,7 +104,7 @@ vi.mock('../../api/ask-agentrail/channel', () => ({
   },
 }));
 
-describe('asking while unavailable', () => {
+describe('asking', () => {
   function Composers() {
     const chat = useChat();
     const [value, setValue] = useState('Why did Northwind’s last run fail?');
@@ -232,6 +234,48 @@ describe('asking while unavailable', () => {
     ).toBe(true);
     act(() => buttonNamed('Ask directly').click());
     expect(state.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  // Fails if a question carries a record's whole name again: the API refuses
+  // every question from the page of a workflow with a very long title.
+  it('asks about a workflow whose title is longer than a question carries', () => {
+    const workflow = {
+      kind: 'workflow' as const,
+      id: '01890000-0000-7000-8000-000000000001',
+      name: 'Export a report '.repeat(100),
+    };
+    function WorkflowPage() {
+      useChatPageRecord(workflow);
+      const chat = useChat();
+      return (
+        <>
+          <button onClick={() => chat.ask('Why did it stop?')}>
+            Ask from the page
+          </button>
+          <button
+            onClick={() => chat.ask('Why did it stop?', { record: workflow })}
+          >
+            Ask about the workflow
+          </button>
+        </>
+      );
+    }
+    state.available = true;
+    act(() =>
+      root.render(
+        <ChatProvider>
+          <WorkflowPage />
+        </ChatProvider>,
+      ),
+    );
+    act(() => buttonNamed('Ask from the page').click());
+    act(() => buttonNamed('Ask about the workflow').click());
+    const questions = state.mutate.mock.calls.map(([body]) =>
+      conversationQuestionRequestSchema.parse(body),
+    );
+    expect(
+      questions.map((question) => question.pageContext.record?.id),
+    ).toEqual([workflow.id, workflow.id]);
   });
 });
 

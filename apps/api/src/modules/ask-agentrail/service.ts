@@ -231,7 +231,12 @@ export function createAskAgentrailService(input: {
         await lockPerson(tx, scope, context.userId);
         if (limitsApply(scope.orgId)) {
           const at = now();
-          const counts = await questionCounts(tx, scope, context.userId, at);
+          const counts = await questionCounts(
+            tx,
+            scope.orgId,
+            context.userId,
+            at,
+          );
           const refusal = limitRefusal(counts, at, request.timeZone);
           if (refusal) return { kind: 'limited' as const, message: refusal };
         }

@@ -23,6 +23,12 @@ export const CONVERSATION_EVENT_KINDS = [
 ] as const;
 /** The longest question a person can send (product decision 2026-10-27). */
 export const QUESTION_MAX_CHARACTERS = 4_000;
+/**
+ * The longest each part of a question's page context can be, far past any
+ * page's own. It is saved with the question, and the model reads all of it but
+ * the record's name, so it is held to a limit as the question is.
+ */
+export const PAGE_CONTEXT_MAX_CHARACTERS = 1_000;
 /** How an answer ended; a failure's cause goes to the log and Sentry only. */
 export const ANSWER_OUTCOMES = ['completed', 'stopped', 'failed'] as const;
 export const ANSWER_RATINGS = ['up', 'down'] as const;
@@ -48,6 +54,15 @@ export const PAGE_RECORD_KINDS = [
   'readiness_scan',
 ] as const;
 
+/** The one record a page is about, by its id and the name it shows. */
+const pageRecordSchema = z
+  .object({
+    kind: z.enum(PAGE_RECORD_KINDS),
+    id: canonicalUuidSchema,
+    name: z.string(),
+  })
+  .strict();
+
 /** The page the person asked from, as the chat window read it. */
 export const pageContextSchema = z
   .object({
@@ -55,15 +70,7 @@ export const pageContextSchema = z
     path: z.string(),
     from: z.string().optional(),
     to: z.string().optional(),
-    /** The one record the page is about, by its id and the name it shows. */
-    record: z
-      .object({
-        kind: z.enum(PAGE_RECORD_KINDS),
-        id: canonicalUuidSchema,
-        name: z.string(),
-      })
-      .strict()
-      .optional(),
+    record: pageRecordSchema.optional(),
   })
   .strict()
   .meta({ id: 'AskAgentrailPageContext' });
@@ -388,6 +395,19 @@ function knownTimeZone(name: string): boolean {
   }
 }
 
+const pageContextText = z.string().max(PAGE_CONTEXT_MAX_CHARACTERS);
+
+/** The page context as it is sent. A saved question is read without limits. */
+const questionPageContextSchema = pageContextSchema
+  .extend({
+    label: pageContextText,
+    path: pageContextText,
+    from: pageContextText.optional(),
+    to: pageContextText.optional(),
+    record: pageRecordSchema.extend({ name: pageContextText }).optional(),
+  })
+  .meta({ id: 'ConversationQuestionPageContext' });
+
 /**
  * Starts a conversation, or asks in one. `timeZone` is the browser's own
  * (`Intl.DateTimeFormat().resolvedOptions().timeZone`): a limit refusal says
@@ -405,7 +425,7 @@ export const conversationQuestionRequestSchema = z
         QUESTION_MAX_CHARACTERS,
         'Keep a question to 4,000 characters or fewer',
       ),
-    pageContext: pageContextSchema,
+    pageContext: questionPageContextSchema,
     timeZone: z
       .string()
       .refine(knownTimeZone, 'Send an IANA time zone name, like Asia/Kolkata'),

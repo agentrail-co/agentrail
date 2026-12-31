@@ -9,7 +9,8 @@ import type { QuestionCounts } from './limits.js';
 
 /**
  * Ask Agentrail's queries (database-design.md). Every one filters by the
- * organization and the workspace; every read a person makes of a
+ * organization and the workspace, but for `questionCounts`, which counts a
+ * person across the organization; every read a person makes of a
  * conversation also by its owner. A payload is checked against its kind's
  * schema on every write and every read.
  */
@@ -86,12 +87,12 @@ export async function lockPerson(
 }
 
 /**
- * The person's questions in this organization's workspace, across all their
- * conversations: in the 60 seconds before `now`, and since 00:00 UTC.
+ * The person's questions in this organization, across all its workspaces and
+ * their conversations: in the 60 seconds before `now`, and since 00:00 UTC.
  */
 export async function questionCounts(
   executor: DatabaseExecutor,
-  scope: ConversationScope,
+  orgId: string,
   userId: string,
   now: Date,
 ): Promise<QuestionCounts> {
@@ -121,8 +122,7 @@ export async function questionCounts(
         .filterWhere('event.created_at', '>=', dayStart)
         .as('today'),
     ])
-    .where('event.org_id', '=', scope.orgId)
-    .where('event.workspace_id', '=', scope.workspaceId)
+    .where('event.org_id', '=', orgId)
     .where('event.kind', '=', 'question')
     // The minute before midnight counts in the minute after it too.
     .where(

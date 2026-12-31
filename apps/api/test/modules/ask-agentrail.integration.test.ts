@@ -15,6 +15,7 @@ import {
   insertActiveOrganizationGraph,
   membershipBuilder,
   userBuilder,
+  workspaceBuilder,
 } from '../support/auth-tenancy-builders.js';
 import { withApiDatabaseTestFixture } from '../support/database.js';
 import { createExternalAuthStub } from '../support/external-auth.js';
@@ -370,6 +371,70 @@ describe('Ask Agentrail', () => {
     );
   });
 
+  // Fails if someone counts one workspace's questions again: each workspace a
+  // person opens would give them the limits afresh. Fails too if the count
+  // stops being the person's own, or reaches into another organization.
+  it("counts a person's questions in every workspace of the organization", async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const { app, base, graph, scope, as } = await northwind(runtime);
+      const second = await workspaceBuilder({
+        orgId: graph.organization.id,
+        createdBy: graph.user.id,
+      }).insert(runtime.db);
+      const elsewhere = await insertActiveOrganizationGraph(runtime.db, {
+        userExternalAuthId: 'external-alex',
+        orgExternalAuthId: 'external-southwind',
+      });
+      const ask = async (
+        where: { orgId: string; workspaceId: string },
+        userId: string,
+        questions: number,
+      ) => {
+        const conversation = await addConversation(
+          runtime.db,
+          where,
+          userId,
+          QUESTION.text,
+        );
+        for (let index = 0; index < questions; index += 1)
+          await addEvent(runtime.db, where, conversation.id, {
+            kind: 'question',
+            payload: {
+              text: QUESTION.text,
+              pageContext: QUESTION.pageContext,
+            },
+          });
+      };
+      await ask({ ...scope, workspaceId: second.id }, graph.user.id, 4);
+      await ask(
+        {
+          orgId: elsewhere.organization.id,
+          workspaceId: elsewhere.workspace.id,
+        },
+        graph.user.id,
+        5,
+      );
+
+      const send = () =>
+        app.inject({
+          method: 'POST',
+          url: base,
+          headers: AUTHORIZATION,
+          payload: QUESTION,
+        });
+      const fifth = await send();
+      expect(fifth.statusCode, fifth.body).toBe(201);
+      const sixth = await send();
+      expect(sixth.statusCode).toBe(429);
+      expect(sixth.json()).toMatchObject({ code: 'ASK_LIMIT_REACHED' });
+
+      as('sam');
+      const others = await send();
+      expect(others.statusCode, others.body).toBe(201);
+      await app.close();
+    });
+  });
+
   // Fails if someone drops the owner filter from a conversation read: Sam
   // would read Priya's conversation, or subscribe to its live answer.
   it("never shows one person's conversation to another, Admins included", async () => {
@@ -680,7 +745,7 @@ describe('Ask Agentrail', () => {
 
       const counts = await questionCounts(
         runtime.db,
-        scope,
+        scope.orgId,
         graph.user.id,
         new Date('2026-10-28T00:00:10.000Z'),
       );
