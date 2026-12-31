@@ -35,6 +35,7 @@ import {
 } from '@agentrail/contracts';
 import { Button } from '@agentrail/ui/components/button';
 import { CopyButton } from '@agentrail/ui/components/copy-button';
+import { Markdown } from '@agentrail/ui/components/markdown';
 import { MetaSeparator } from '@agentrail/ui/components/meta-separator';
 import { StatusPill } from '@agentrail/ui/components/status-pill';
 import {
@@ -80,6 +81,7 @@ import { contactedHosts } from './network-summary';
 import { durationOf, agentLabel } from './format';
 import { RunAgainDialog } from './run-again-dialog';
 import { useDownloadCode } from './use-execution-actions';
+import { useExecutionLink } from './use-execution-link';
 import { ACTIVITY_KINDS, WebActivity } from './web-activity';
 import { readFailure } from '../../lib/api-error-message';
 
@@ -239,6 +241,7 @@ function ExecutionPage({
   retry: () => void;
 }) {
   const view = useRecordView();
+  const executionLink = useExecutionLink();
   const going = header.execution.state !== 'ended';
   const attempts = useRunAttempts(header.runId, going);
   // Every read names the attempt shown, so a retry that lands between two
@@ -274,7 +277,7 @@ function ExecutionPage({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Link
-        href={routes.executions}
+        href={executionLink(routes.executions)}
         className="inline-flex w-fit shrink-0 items-center gap-1.5 text-[13px] font-medium text-[var(--color-text-muted-strong)] hover:text-foreground"
       >
         <ChevronLeft aria-hidden="true" className="size-3.5" />
@@ -521,9 +524,7 @@ function StoredRecord({
               <h2 className="text-sm font-semibold">
                 {executionResultsCopy.finalAnswer}
               </h2>
-              <p className="text-sm break-words whitespace-pre-wrap">
-                {finalAnswer.input}
-              </p>
+              <Markdown className="text-sm">{finalAnswer.input}</Markdown>
               <Button
                 variant="link"
                 className="self-start px-0"

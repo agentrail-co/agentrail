@@ -27,6 +27,7 @@ import { ResultPill } from './result-pill';
 import { conclusionPresentation, JudgingStatus, runGroup } from './judging';
 import { judgingCopy } from './judging-copy';
 import { usageFacts } from './usage';
+import { useExecutionLink } from './use-execution-link';
 
 function askTypeOf(execution: SimulationExecution): SimulationAskType | null {
   if (execution.askType !== null) return execution.askType;
@@ -50,6 +51,7 @@ export function ExecutionTable({
   // What an empty list says; absent while it is not empty.
   empty?: { title: string; description?: string; action?: ReactNode };
 }) {
+  const executionLink = useExecutionLink();
   return (
     <Table presentation="people" className="min-w-[780px] table-fixed">
       <TableHeader data-tour="failedRun">
@@ -76,6 +78,7 @@ export function ExecutionTable({
         {executions.map((execution) => (
           <ExecutionRow
             key={execution.runId}
+            href={executionLink(routes.execution(execution.runId))}
             execution={execution}
             now={readAt}
           />
@@ -138,9 +141,11 @@ function VerdictCell({ execution }: { execution: SimulationExecution }) {
 }
 
 function ExecutionRow({
+  href,
   execution,
   now,
 }: {
+  href: string;
   execution: SimulationExecution;
   now: number;
 }) {
@@ -155,7 +160,7 @@ function ExecutionRow({
       <TableCell className="max-w-0 whitespace-normal">
         <TableRowLink>
           <Link
-            href={routes.execution(execution.runId)}
+            href={href}
             className="block text-sm leading-5 font-medium break-words whitespace-normal text-foreground"
           >
             <span className="line-clamp-2 font-semibold">{title}</span>
