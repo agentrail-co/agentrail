@@ -235,6 +235,15 @@ function openFilters() {
 }
 
 describe('executions list', () => {
+  it('carries the filtered list view into the run link', async () => {
+    const query = `agentModelId=${CLAUDE}&repository=none&status=running&askType=job&judgingStatus=judged&q=mail+%26+invoice&range=7d&pageSize=10`;
+    await show(`/executions?${query}&unrelated=1`);
+    const link = button(document.body, running.promptText);
+    expect(link.getAttribute('href')).toBe(
+      `/executions/${running.runId}?${query}`,
+    );
+  });
+
   // Fails if the search box stops at nothing: the API refuses a longer
   // search, and that refusal replaces the whole page with an error.
   it('caps the prompt search at the length the API accepts', async () => {

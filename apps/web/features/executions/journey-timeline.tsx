@@ -30,6 +30,8 @@ import {
 } from '@agentrail/ui/components/segmented-control';
 import { cn } from '@agentrail/ui/lib/utils';
 import { routes } from '../../lib/routes';
+import { useLocationSearch } from '../../lib/url-state';
+import { executionListSearch } from './filters';
 import { journeyCopy as copy } from './copy';
 import { secondsLabel } from './format';
 import {
@@ -356,6 +358,7 @@ function StepDetail({
   onOpenLog: () => void;
   onStep: (delta: -1 | 1) => void;
 }) {
+  const params = useLocationSearch();
   const placed = report.order[index];
   if (placed === undefined) return null;
   const { step, stage } = placed;
@@ -455,7 +458,10 @@ function StepDetail({
         <span className="text-xs text-muted-foreground">{words.keys}</span>
         <Button asChild variant="primary" className="ml-auto h-9">
           <Link
-            href={routes.executionStep(runId, step.seq, attempt)}
+            href={
+              routes.executionStep(runId, step.seq, attempt) +
+              executionListSearch(params, '&')
+            }
             scroll={false}
             aria-label={copy.openInLog(step.seq)}
             onClick={onOpenLog}

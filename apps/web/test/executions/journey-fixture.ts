@@ -248,7 +248,8 @@ export const journey: Journey = {
               subject: null,
               check: null,
               tool: null,
-              input: 'Invoice emails now send through Mailer.',
+              input:
+                '**Invoice emails** now send through Mailer.\n\n| Check | Result |\n|---|---|\n| Lint | Passed |',
             }),
           ],
         },
