@@ -64,6 +64,36 @@ const NO_MATCH_WIRE: JourneyBehaviour = {
   wire: { state: 'no_match', read: 3, matched: 0, harness: null },
 };
 
+const CLAUDE_CODE = 'claude-code/2.1.318';
+/** An edge step that says it is a CLI and navigates as a browser does. */
+const NAVIGATING_CLI = step({
+  userAgent: CLAUDE_CODE,
+  fetchMetadata: { site: 'none', mode: 'navigate', dest: 'document' },
+});
+/** The app server's span of the same request, which records no `Sec-Fetch-*`. */
+const BACKEND_SPAN = step(
+  { userAgent: CLAUDE_CODE },
+  { id: 'e2', surface: 'http' },
+);
+
+/** An MCP `POST` refused before its body, and so its `clientInfo`, was read. */
+const MCP_REFUSED = {
+  surface: 'mcp',
+  kind: 'mcp.request',
+  method: 'POST',
+} as const;
+const CLAUDE_CODE_WIRE: JourneyBehaviour = {
+  ...NO_BEHAVIOUR,
+  harness: {
+    kind: 'named',
+    name: 'Claude Code',
+    rule: 'claude-code-mcp',
+    measuredOn: '2.1.318',
+    evidenceEventIds: ['e1'],
+  },
+  wire: { state: 'matched', read: 1, matched: 1, harness: 'Claude Code' },
+};
+
 describe('declared harness behavioural validation', () => {
   // This test fails if someone lets a curl/library/browser MCP POST declaring
   // a harness with wireReading.state = 'no_match' pass as a named harness
@@ -367,6 +397,102 @@ describe('declared harness behavioural validation', () => {
     ]);
     expect(oauthHybrid.listHarness).toBe('Codex');
     expect(oauthHybrid.view?.disagreement).toBeNull();
+  });
+
+  // This test fails if someone lets a backend span, which records neither
+  // `Sec-Fetch-*` nor a driver, clear a CLI harness UA seen navigating like a
+  // browser at the edge.
+  it('flags a browser-spoofed CLI at the edge when backend spans repeat its UA', () => {
+    const { view, listHarness } = readIdentity([NAVIGATING_CLI, BACKEND_SPAN]);
+    expect(listHarness).toBeNull();
+    expect(view?.harnessState).toMatchObject({
+      state: 'conflict',
+      names: ['Claude Code', 'a web browser'],
+    });
+  });
+
+  // This test fails if someone drops an edge step with no `Sec-Fetch-*` from
+  // the steps that could show a browser: at the edge its absence is a real
+  // CLI's sign, so one navigation beside it is no contradiction.
+  it('keeps a CLI declared when another edge step of its shows no browser', () => {
+    const { view } = readIdentity([
+      NAVIGATING_CLI,
+      step({ userAgent: CLAUDE_CODE }, { id: 'e2' }),
+    ]);
+    expect(view?.harness).toEqual({ name: 'Claude Code', basis: 'declared' });
+    expect(view?.disagreement).toBeNull();
+  });
+
+  // This test fails if someone reads a contradiction out of backend spans
+  // alone, which can show no browser.
+  it('keeps a CLI declared when only backend spans carry its UA', () => {
+    const { view } = readIdentity([BACKEND_SPAN]);
+    expect(view?.harness).toEqual({ name: 'Claude Code', basis: 'declared' });
+  });
+
+  // This test fails if someone names a client that gave no `clientInfo` after
+  // the wire row its calls matched, though its user agent names its own
+  // product, or loses the version that user agent gave.
+  it.each([
+    ['example-agent/0.1.0', 'example-agent', ['0.1.0']],
+    ['ExampleAgent/2.0 node/24', 'ExampleAgent', ['2.0']],
+    ['example-agent', 'example-agent', []],
+  ])(
+    'names a client by its own user agent: %s',
+    (userAgent, name, versions) => {
+      const { view } = readIdentity(
+        [step({ userAgent }, MCP_REFUSED)],
+        CLAUDE_CODE_WIRE,
+      );
+      expect(view?.harness).toEqual({ name, basis: 'declared' });
+      expect(view?.harnessState).toMatchObject({
+        state: 'named',
+        names: [name],
+        versions,
+        wire: 'matched',
+        row: { name: 'Claude Code', measuredOn: '2.1.318' },
+        alsoDeclared: false,
+      });
+    },
+  );
+
+  // This test fails if someone takes an HTTP library, a runtime, a browser, a
+  // crawler or a listed CLI for a client's own name.
+  it.each([
+    ['curl/8.5.0', null],
+    ['node', null],
+    ['undici', null],
+    ['axios/1.15.2', null],
+    ['Python-urllib/3.12', null],
+    ['python-httpx/0.28.1', null],
+    ['Go-http-client/2.0', null],
+    ['Python/3.12 aiohttp/3.9.1', null],
+    ['okhttp/4.12.0', 'Claude Code'],
+    ['Bun/1.3.0', 'Claude Code'],
+    ['GitHub CLI 2.40.0', 'Claude Code'],
+    ['ExampleSpider/2.1', 'Claude Code'],
+    [CHROME, 'Claude Code'],
+  ])('takes no client name from %s', (userAgent, name) => {
+    const { view } = readIdentity(
+      [step({ userAgent }, MCP_REFUSED)],
+      CLAUDE_CODE_WIRE,
+    );
+    expect(view?.harness ?? null).toEqual(
+      name === null ? null : { name, basis: 'observed' },
+    );
+  });
+
+  // This test fails if someone reads the name from steps the row did not
+  // match: a customer's own service on the journey would name the agent.
+  it('takes no client name from a step the wire row does not cite', () => {
+    const { view } = readIdentity(
+      [
+        step({ userAgent: 'example-service/3.0' }, { id: 'e0' }),
+        step({}, MCP_REFUSED),
+      ],
+      CLAUDE_CODE_WIRE,
+    );
+    expect(view?.harness).toEqual({ name: 'Claude Code', basis: 'observed' });
   });
 
   // This test fails if someone writes newly added harness rules into legacy
