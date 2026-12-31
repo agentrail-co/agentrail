@@ -815,6 +815,14 @@ describe('auth-sync operation recovery', () => {
         attemptCount: 1,
         lastErrorCode: 'EXTERNAL_AUTH_CONTRACT_MISMATCH',
       });
+      // Fails if someone leaves it issuing: nobody could invite them again.
+      expect(
+        await runtime.db
+          .selectFrom('organization_invitations')
+          .select('status')
+          .where('id', '=', poison.invitationId)
+          .executeTakeFirstOrThrow(),
+      ).toEqual({ status: 'failed' });
       expect(
         await authSyncOperationLifecycle.findById(
           runtime.db,

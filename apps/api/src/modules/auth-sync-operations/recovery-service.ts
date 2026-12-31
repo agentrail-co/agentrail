@@ -17,6 +17,7 @@ import { buildStatusChange } from '../../domain/lifecycle-fields.js';
 import {
   finalizeInvitationPending,
   lockActiveOrganization,
+  markInvitationFailed,
 } from '../invitations/repository.js';
 import { invitationExpiryFor } from '../invitations/expiry-policy.js';
 import type {
@@ -250,6 +251,18 @@ export function createAuthSyncOperationRecoveryService(input: {
     await input.database.transaction().execute(async (tx) => {
       if (!(await mayFail(tx))) {
         throw new AuthSyncLeaseLostError();
+      }
+      // Never sent, so it must not hold the person's one live invitation, nor
+      // keep an older acceptance waiting to see whether it is sent.
+      if (operation.action === 'invitation_issue') {
+        await markInvitationFailed(tx, {
+          invitationId: operation.resourceId,
+          lifecycle: buildStatusChange({
+            status: 'failed',
+            changedBy: null,
+            now: at,
+          }),
+        });
       }
       await operations.markFailedAfterRecovery(tx, {
         operationId: operation.id,

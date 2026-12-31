@@ -558,6 +558,7 @@ async function acceptResolvedInvitation(
     });
     if (disposition.type === 'terminal' && providerAccepted) {
       // They have joined at the provider, so recovery finishes it here.
+      context.reportFailure(error);
       return {
         kind: 'pending',
         operation: pendingInvitationOperation(operation),

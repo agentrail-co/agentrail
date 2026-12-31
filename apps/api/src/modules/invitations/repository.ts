@@ -422,6 +422,7 @@ export async function listLaterInvitations(
           expression
             .selectFrom('auth_sync_operations')
             .select('auth_sync_operations.id')
+            .whereRef('auth_sync_operations.org_id', '=', 'later.org_id')
             .whereRef('auth_sync_operations.resource_id', '=', 'later.id')
             .where('auth_sync_operations.resource_type', '=', 'invitation')
             .where(

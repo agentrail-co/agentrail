@@ -284,6 +284,7 @@ async function restrictInvitation(
         changedBy: input.identity.userId,
         now: now(),
       });
+      context.reportFailure(error);
     } else {
       operation = await scheduleRecovery(operation, owner.token, disposition);
     }

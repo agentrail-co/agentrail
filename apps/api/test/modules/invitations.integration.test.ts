@@ -1,6 +1,6 @@
 import type { DatabaseRuntime } from '@agentrail/db';
 import { sql } from 'kysely';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../../src/app.js';
 import type { AuthTenantDependencies } from '../../src/modules/routes.js';
@@ -1279,9 +1279,14 @@ describe('organization invitations', () => {
           undefined,
           new ExternalAuthAdapterError('authentication_or_configuration'),
         );
+        const reported = vi.spyOn(app, 'reportFailure');
         const pending = await accept();
         expect(pending.statusCode, pending.body).toBe(202);
         expect(pending.json()).toMatchObject({ status: 'in_progress' });
+        // Asking again cannot help, so a person has to hear of it.
+        expect(reported).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'authentication_or_configuration' }),
+        );
         await app.close();
       });
     }, 120_000);

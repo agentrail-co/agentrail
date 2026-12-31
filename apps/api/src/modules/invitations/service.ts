@@ -30,6 +30,7 @@ export type { InvitationService } from './service-types.js';
 export function createInvitationService({
   database,
   externalAuth,
+  reportFailure,
   notifier = noopInvitationNotifier,
   operations = authSyncOperationLifecycle,
   audits = auditWriter,
@@ -40,6 +41,7 @@ export function createInvitationService({
   const context: InvitationWorkflowContext = {
     database,
     externalAuth,
+    reportFailure,
     notifier,
     operations,
     audits,
