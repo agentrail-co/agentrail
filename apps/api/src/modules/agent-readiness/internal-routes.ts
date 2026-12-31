@@ -1,3 +1,4 @@
+import { AGENT_READINESS_READ_LIMITS_HEADER } from '@agentrail/contracts';
 import { verifyReadinessWorkerStamp } from '@agentrail/simulation-tokens';
 import type { ZodTypeProvider } from '@fastify/type-provider-zod';
 import type { FastifyPluginAsync } from 'fastify';
@@ -57,7 +58,10 @@ export const readinessInternalRoutes: FastifyPluginAsync<
       },
     },
     async (request) => ({
-      assignments: await execution.claim(request.body),
+      assignments: await execution.claim(request.body, {
+        readsLimits:
+          request.headers[AGENT_READINESS_READ_LIMITS_HEADER] !== undefined,
+      }),
     }),
   );
 

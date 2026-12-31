@@ -70,6 +70,8 @@ function protocol(
     family === 'robots' || family === 'sitemap'
       ? fileReads(bundle)
       : observations(bundle);
+  // Read once: it parses every sitemap the scan has.
+  const sitemaps = family === 'sitemap' ? sitemapObservationUrls(bundle) : null;
   const selected = reads.filter(
     (o) =>
       o.kind !== 'browser' &&
@@ -77,8 +79,8 @@ function protocol(
       (family === 'markdown'
         ? mediaType(o) === 'text/markdown' ||
           new URL(o.requestedUrl).pathname.endsWith('.md')
-        : family === 'sitemap'
-          ? sitemapObservationUrls(bundle).has(o.requestedUrl)
+        : sitemaps
+          ? sitemaps.has(o.requestedUrl)
           : family === 'structured-data'
             ? mediaType(o) === 'text/html'
             : new URL(o.requestedUrl).pathname.endsWith(

@@ -129,6 +129,7 @@ export const readinessTerms = {
   coverages: {
     done: 'Read everything it found',
     budget_ran_out: 'Ran out of time',
+    limit_reached: 'Reached its limit',
     stopped: 'Stopped',
   } satisfies Record<AgentReadinessCoverage, string>,
   outcomes: {

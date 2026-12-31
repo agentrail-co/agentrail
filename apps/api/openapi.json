@@ -44922,6 +44922,7 @@
                             "enum": [
                               "done",
                               "budget_ran_out",
+                              "limit_reached",
                               "stopped"
                             ]
                           },
@@ -45412,6 +45413,7 @@
                           "enum": [
                             "done",
                             "budget_ran_out",
+                            "limit_reached",
                             "stopped"
                           ]
                         },
@@ -166347,6 +166349,7 @@
                       "enum": [
                         "done",
                         "budget_ran_out",
+                        "limit_reached",
                         "stopped"
                       ]
                     },
@@ -166485,6 +166488,7 @@
                       "enum": [
                         "done",
                         "budget_ran_out",
+                        "limit_reached",
                         "stopped"
                       ]
                     },
@@ -166972,6 +166976,7 @@
                             "enum": [
                               "done",
                               "budget_ran_out",
+                              "limit_reached",
                               "stopped"
                             ]
                           },
@@ -167471,6 +167476,7 @@
                           "enum": [
                             "done",
                             "budget_ran_out",
+                            "limit_reached",
                             "stopped"
                           ]
                         },

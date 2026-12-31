@@ -82,6 +82,7 @@
     "@agentrail/agent-readiness": "workspace:*",
     "@agentrail/readiness-contracts": "workspace:*",
     "ipaddr.js": "2.5.0",
+    "tinyqueue": "3.0.0",
     "undici": "7.30.1",
     "zod": "4.6.7"
   },

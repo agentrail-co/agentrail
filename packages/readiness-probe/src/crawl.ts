@@ -10,6 +10,7 @@ import {
   body,
   document,
   isNotAPage,
+  object,
   sampledSkillArtifact,
   parseDocument,
   parseMarkdown,
@@ -26,6 +27,8 @@ import {
   type Admission,
 } from './http-client.js';
 import { CrawlScope } from './crawl-scope.js';
+import type { ReadAllowance } from './read-allowance.js';
+import { WorkQueue } from './work-queue.js';
 import {
   captureId,
   captured,
@@ -51,6 +54,8 @@ interface Item {
   core: boolean;
   /** A root file agents read, fetched in the metadata stage. */
   rootFile: boolean;
+  /** A page a check asks for by its address (`TRUST_PAGES`): no limit cuts it. */
+  companyPage?: boolean;
   /** Read the way agent software reads it: robots.txt is not consulted. */
   direct: boolean;
   /** What the request asks for, when not what its purpose asks for. */
@@ -137,6 +142,21 @@ function bodyRead(item: Item): { read?: 'page' | 'archive' } {
     return item.artifact === 'archive' ? { read: 'archive' } : {};
   return item.purpose === 'content' ? { read: 'page' } : {};
 }
+/**
+ * Whether robots.txt kept the scan from asking for an address at all: one that
+ * answered with a redirect to a refused address was asked for.
+ */
+function refused(o: Observation): boolean {
+  return (
+    o.response.status === null &&
+    object(o.payload) &&
+    Array.isArray(o.payload.redirects) &&
+    o.payload.redirects.length === 0 &&
+    (o.reasonCode === 'destination.robots_disallowed' ||
+      o.reasonCode === 'collection.robots_unreachable' ||
+      o.reasonCode === 'collection.robots_match_exhausted')
+  );
+}
 /** Whether a page read is also opened in Chrome: not one that led to a download. */
 function rendered(item: Item, o: Observation): boolean {
   return item.purpose === 'content' && !isNotAPage(o);
@@ -173,22 +193,8 @@ class VisitLedger {
     this.visitedByKind[kind].add(url);
   }
 }
-/**
- * Removes and returns the best item, when `accept` takes it: one pass instead
- * of a sort every turn. The first of equals wins, as a stable sort gives.
- */
-export function takeBest<T>(
-  items: T[],
-  rank: (a: T, b: T) => number,
-  accept: (item: T) => boolean = () => true,
-): T | undefined {
-  let best: { item: T; index: number } | undefined;
-  for (const [index, item] of items.entries())
-    if (!best || rank(item, best.item) < 0) best = { item, index };
-  if (!best || !accept(best.item)) return undefined;
-  items.splice(best.index, 1);
-  return best.item;
-}
+/** The items still to read, by `CrawlReadKind` and address. */
+type WaitingItems = Readonly<Record<CrawlReadKind, Map<string, Item>>>;
 type RobotsPolicy = ReturnType<typeof parseRobots>;
 /**
  * A robots.txt as RFC 9309 reads it: one that was fetched gives its rules (an
@@ -213,7 +219,7 @@ function referencePurpose(link: {
 function referenceItems(
   o: Observation,
   item: Item,
-): { items: Item[]; incomplete: boolean } {
+): { items: Item[]; incomplete: boolean; sitemap?: boolean } {
   const items: Item[] = [];
   const add = (url: string, purpose: Item['purpose'], depth = item.depth + 1) =>
     items.push({
@@ -233,7 +239,7 @@ function referenceItems(
     if (map.state === 'complete' || map.state === 'truncated')
       for (const url of map.locations)
         add(url, map.kind === 'index' ? 'sitemap' : 'content');
-    return { items, incomplete: map.state === 'truncated' };
+    return { items, incomplete: map.state === 'truncated', sitemap: true };
   }
   if (
     type.includes('markdown') ||
@@ -308,7 +314,20 @@ export class CrawlSession {
   private readonly policies = new Map<string, RobotsPolicy | null>();
   private readonly policyReads = new Map<string, Promise<void>>();
   private readonly visited = new VisitLedger();
-  private readonly queue: Item[] = [];
+  private readonly waiting: WaitingItems = {
+    page: new Map(),
+    file: new Map(),
+    artifact: new Map(),
+  };
+  /**
+   * The waiting items, best first. An item found again as something more (an
+   * entry, a core file, another surface's) is added again as that; the queue
+   * still holds what it was, which `waiting` no longer names.
+   */
+  private readonly queue = new WorkQueue<Item>(
+    (item) => JSON.stringify(item.surfaceIds),
+    (a, b) => this.rank(a, b),
+  );
   private essentialsCollected = false;
   /** Told of each observation as it is kept, while a stage asks for that. */
   private onKept: ((observation: Observation) => void) | undefined;
@@ -351,19 +370,31 @@ export class CrawlSession {
     if (!url) return;
     const kind = readKindOf(item);
     if (this.visited.has(kind, url)) return;
-    const queued = this.queue.find(
-      (candidate) => candidate.url === url && readKindOf(candidate) === kind,
-    );
-    if (queued) {
-      queued.entry ||= item.entry;
-      queued.core ||= item.core;
-      queued.rootFile ||= item.rootFile;
-      queued.surfaceIds = [
-        ...new Set([...queued.surfaceIds, ...item.surfaceIds]),
-      ];
+    const queued = this.waiting[kind].get(url);
+    if (!queued) {
+      this.wait(kind, { ...item, url });
       return;
     }
-    this.queue.push({ ...item, url });
+    const surfaceIds = new Set([...queued.surfaceIds, ...item.surfaceIds]);
+    const more =
+      (item.entry && !queued.entry) ||
+      (item.core && !queued.core) ||
+      (item.rootFile && !queued.rootFile) ||
+      (!!item.companyPage && !queued.companyPage) ||
+      surfaceIds.size > queued.surfaceIds.length;
+    if (more)
+      this.wait(kind, {
+        ...queued,
+        entry: queued.entry || item.entry,
+        core: queued.core || item.core,
+        rootFile: queued.rootFile || item.rootFile,
+        companyPage: !!queued.companyPage || !!item.companyPage,
+        surfaceIds: [...surfaceIds],
+      });
+  }
+  private wait(kind: CrawlReadKind, item: Item): void {
+    this.waiting[kind].set(item.url, item);
+    this.queue.add(item);
   }
   private enqueueIndexes(item: Item, entry: URL): void {
     const directory = /\.[a-z0-9]{1,8}$/iu.test(entry.pathname)
@@ -433,6 +464,7 @@ export class CrawlSession {
         entry: false,
         core: false,
         rootFile: false,
+        companyPage: true,
         direct: false,
       });
   }
@@ -596,9 +628,11 @@ export class CrawlSession {
       this.coverage(item, 'destination.out_of_scope');
       return;
     }
-    if (item.purpose === 'content')
+    if (item.purpose === 'content') {
+      this.context.allowance?.pageOpened();
       for (const id of item.surfaceIds)
         this.pageCounts.set(id, (this.pageCounts.get(id) ?? 0) + 1);
+    }
     const o = await collectScopedHttp(
       {
         url: item.url,
@@ -620,6 +654,8 @@ export class CrawlSession {
       this.context,
       (url, previous) => this.admission(item, url, previous),
     );
+    if (item.purpose === 'content' && refused(o))
+      this.context.allowance?.pageRefused();
     if (item.entry) this.scope.land(item.surfaceIds, new URL(o.finalUrl));
     this.keep({
       ...o,
@@ -686,39 +722,85 @@ export class CrawlSession {
     const references = referenceItems(o, item);
     if (references.incomplete)
       this.coverage(item, 'collection.reference_expansion_exhausted');
-    for (const next of references.items) this.enqueue(next);
+    const { allowance } = this.context;
+    for (const next of references.items) {
+      // A page's own links are bounded by the pages opened.
+      if (references.sitemap && allowance?.takeSitemapUrl() === false) break;
+      this.enqueue(next);
+    }
   }
-  /** The next item to fetch, or undefined when none may start now. */
-  private take(accept: (item: Item) => boolean): Item | undefined {
-    // Only confirmed entries and fixed conventional indexes are core. A
-    // robots file can advertise arbitrarily many top-level sitemap documents.
-    // Root files come next, so their stage takes every one of them.
+  /**
+   * Only confirmed entries and fixed conventional indexes are core. A robots
+   * file can advertise arbitrarily many top-level sitemap documents. Root
+   * files come next, so their stage takes every one of them.
+   */
+  private rank(a: Item, b: Item): number {
     const sampled = (item: Item) =>
       Math.min(...item.surfaceIds.map((id) => this.pageCounts.get(id) ?? 0));
-    const rank = (a: Item, b: Item) =>
+    return (
       Number(b.entry) - Number(a.entry) ||
       Number(b.core) - Number(a.core) ||
       Number(b.rootFile) - Number(a.rootFile) ||
+      // With limits these pages are read before what the limits may cut.
+      (this.context.allowance
+        ? Number(!!b.companyPage) - Number(!!a.companyPage)
+        : 0) ||
       sampled(a) - sampled(b) ||
       a.depth - b.depth ||
-      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
+      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0)
+    );
+  }
+  /** The next item to fetch, or undefined when none may start now. */
+  private take(accept: (item: Item) => boolean): Item | undefined {
+    const current = (item: Item) =>
+      this.waiting[readKindOf(item)].get(item.url) === item;
     for (;;) {
-      const first = takeBest(this.queue, rank, accept);
+      const first = this.queue.take((item) => !current(item) || accept(item));
       if (!first) return undefined;
+      if (!current(first)) continue;
       const kind = readKindOf(first);
+      this.waiting[kind].delete(first.url);
       if (this.visited.has(kind, first.url)) continue;
+      // A further sitemap has nothing more to give once no address of its
+      // may be taken.
+      if (
+        first.purpose === 'sitemap' &&
+        !first.core &&
+        this.context.allowance?.sitemapsSpent
+      ) {
+        this.context.allowance.reached = true;
+        continue;
+      }
       this.visited.add(kind, first.url);
       return first;
     }
   }
   /** Fetches up to `pageConcurrency` accepted items at once until none is left. */
-  private async drain(accept: (item: Item) => boolean): Promise<void> {
+  private async drain(
+    accept: (item: Item) => boolean,
+    /** What the scan may still read; null for a stage no limit cuts. */
+    allowance: ReadAllowance | null = null,
+  ): Promise<void> {
     const active = new Set<Promise<void>>();
     for (;;) {
       const stopped = stopReason(this.context);
       if (stopped) {
         const item = this.take(accept);
         if (item) this.coverage(item, stopped);
+        break;
+      }
+      if (allowance?.spent) {
+        // The pages being read may lead to more: what a limit leaves unread
+        // is known once they end.
+        if (active.size) {
+          await Promise.race(active);
+          continue;
+        }
+        const item = this.take(accept);
+        if (item) {
+          allowance.reached = true;
+          this.coverage(item, 'collection.limit_exhausted');
+        }
         break;
       }
       const item =
@@ -905,7 +987,10 @@ export class CrawlSession {
     const offset = this.observed.length;
     this.onKept = each;
     try {
-      await this.drain(() => true);
+      if (this.context.allowance)
+        // A root file a further host's robots.txt names ranks before them.
+        await this.drain((item) => item.rootFile || !!item.companyPage);
+      await this.drain(() => true, this.context.allowance);
     } finally {
       this.onKept = undefined;
     }

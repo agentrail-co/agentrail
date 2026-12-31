@@ -183,6 +183,36 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
       header: insideHeader(node),
     });
   }
+  // Read once: a page can hold thousands of controls among tens of thousands
+  // of elements, and looking through them all for each control's label took
+  // 19 s on a documentation page of 2.5 MB, against 2 s.
+  const labels = new Map<string, Element[]>();
+  for (const element of elements) {
+    if (element.tagName !== 'label') continue;
+    const target = attr(element, 'for');
+    const same = labels.get(target);
+    if (same) same.push(element);
+    else labels.set(target, [element]);
+  }
+  // One label can hold, or be named by, any number of controls.
+  const texts = new Map<Element, string>();
+  const labelText = (element: Element) => {
+    let known = texts.get(element);
+    if (known === undefined) {
+      known = textOf(element);
+      texts.set(element, known);
+    }
+    return known;
+  };
+  const named = new Map<string, string>();
+  const labelFor = (id: string) => {
+    let known = named.get(id);
+    if (known === undefined) {
+      known = (labels.get(id) ?? []).map(labelText).join(' ');
+      named.set(id, known);
+    }
+    return known;
+  };
   const controls = visible
     .filter(
       (e) =>
@@ -206,24 +236,15 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
         .map((id) => ids.get(id))
         .filter((n): n is Element => !!n);
       const explicit =
-        references
-          .map((n) => textOf(n))
-          .join(' ')
-          .trim() || attr(e, 'aria-label').trim();
-      const label = elements
-        .filter(
-          (n) =>
-            n.tagName === 'label' &&
-            !!attr(e, 'id') &&
-            attr(n, 'for') === attr(e, 'id'),
-        )
-        .map((n) => textOf(n))
-        .join(' ');
+        references.map(labelText).join(' ').trim() ||
+        attr(e, 'aria-label').trim();
+      const id = attr(e, 'id');
+      const label = id && labelFor(id);
       let parent: Node | null = e.parentNode;
       let enclosing = '';
       for (let depth = 0; parent && depth < 128; depth++) {
         if (isElement(parent) && parent.tagName === 'label') {
-          enclosing = textOf(parent);
+          enclosing = labelText(parent);
           break;
         }
         parent = 'parentNode' in parent ? parent.parentNode : null;
