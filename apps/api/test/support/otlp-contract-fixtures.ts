@@ -292,6 +292,43 @@ export const OTLP_FIXTURES = {
       },
     },
     {
+      // A Streamable HTTP GET or DELETE entry span carrying the issued MCP
+      // session hash: recorded as an HTTP step with that MCP session, never as
+      // a JSON-RPC MCP step.
+      name: 'sdk-http-mcp-session',
+      signal: 'traces',
+      request: traces(
+        [
+          {
+            ...span,
+            name: 'GET /mcp',
+            attributes: attributes({
+              'http.request.method': 'GET',
+              'url.full': 'https://api.example.com/mcp',
+              'http.response.status_code': 200,
+              'agentrail.mcp.session.id_hash': SESSION_HASH,
+            }),
+          },
+        ],
+        sdkResource,
+      ),
+      expected: {
+        spans: 1,
+        events: [
+          {
+            id: `otel:${TRACE}:${ENTRY}`,
+            surface: 'http',
+            kind: 'http.request',
+            emittedBy: 'argus',
+            session: { id: `mcp:${SESSION_HASH}:20760`, previousId: null },
+            http: { method: 'GET', path: '/mcp', status: 200 },
+            content: null,
+          },
+        ],
+        logs: [],
+      },
+    },
+    {
       name: 'sdk-cli-request',
       signal: 'traces',
       request: traces(
