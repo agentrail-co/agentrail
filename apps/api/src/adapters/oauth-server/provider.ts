@@ -371,13 +371,22 @@ export function createConnectedAppAuthServer(
   // that token passes the sign-out step's check too: the step would end the
   // session, then fail on the success page `rpInitiatedLogout` leaves out.
   provider.use(async (ctx: KoaContextWithOIDC, next: () => Promise<void>) => {
-    if (ctx.path === SIGN_OUT_CONFIRM_PATH) {
-      const { state } = await provider.Session.get(ctx);
+    if (ctx.method === 'POST' && ctx.path === SIGN_OUT_CONFIRM_PATH) {
+      let state: Record<string, unknown> | undefined;
+      try {
+        ({ state } = await provider.Session.get(ctx));
+      } catch (error) {
+        // The library's own error handler runs inside its routes, after this.
+        config.onServerError(error);
+        ctx.status = 500;
+        errorPage(ctx, { error: 'server_error' });
+        return;
+      }
       if (state !== undefined && state.postLogoutRedirectUri === undefined) {
         ctx.status = 400;
         errorPage(ctx, {
           error: 'invalid_request',
-          error_description: 'the session has no sign-out to confirm',
+          error_description: 'there is no sign-out to confirm',
         });
         return;
       }

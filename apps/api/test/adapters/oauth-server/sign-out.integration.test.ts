@@ -20,12 +20,14 @@ const unused = () => Promise.reject(new Error('not used by a sign-out'));
 describe('the sign-in server’s sign-out step', () => {
   const sessions = new Map<string, StoredAuthRecord>();
   const onServerError = vi.fn();
+  let storeFailure: Error | undefined;
   let origin: string;
   let close: () => Promise<void>;
 
   beforeEach(async () => {
     sessions.clear();
     onServerError.mockClear();
+    storeFailure = undefined;
     const http = createServer();
     await new Promise<void>((resolve) =>
       http.listen(0, '127.0.0.1', () => resolve()),
@@ -37,7 +39,9 @@ describe('the sign-in server’s sign-out step', () => {
         return Promise.resolve();
       },
       find: (_kind, idHash) =>
-        Promise.resolve(sessions.get(idHash.toString('hex'))),
+        storeFailure
+          ? Promise.reject(storeFailure)
+          : Promise.resolve(sessions.get(idHash.toString('hex'))),
       destroy: (_kind, idHash) => {
         sessions.delete(idHash.toString('hex'));
         return Promise.resolve();
@@ -108,7 +112,7 @@ describe('the sign-in server’s sign-out step', () => {
     const answer = await confirmSignOut(cookie, token);
 
     expect(answer.status).toBe(400);
-    expect(await answer.text()).toContain('This sign-in has ended');
+    expect(await answer.text()).toContain('not one Agentrail can accept');
     expect(sessions.size).toBe(1);
     expect(onServerError).not.toHaveBeenCalled();
   });
@@ -133,5 +137,19 @@ describe('the sign-in server’s sign-out step', () => {
     expect(answer.status).toBe(303);
     expect(answer.headers.get('location')).toBe(back);
     expect(sessions.size).toBe(0);
+  });
+
+  // Fails if someone lets a failed session read escape the check, which runs
+  // outside the library's error handler: nothing would report it, and the
+  // person would see bare text.
+  it('reports a session it could not read, and answers with the error page', async () => {
+    const { cookie, token } = await openCodePage();
+    storeFailure = new Error('the store is down');
+
+    const answer = await confirmSignOut(cookie, token);
+
+    expect(answer.status).toBe(500);
+    expect(await answer.text()).toContain('Something went wrong on our side.');
+    expect(onServerError).toHaveBeenCalledExactlyOnceWith(storeFailure);
   });
 });
