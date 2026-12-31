@@ -49,6 +49,33 @@ export function lockActiveOrganization(
     .executeTakeFirst();
 }
 
+/**
+ * Locks the organization when any of its invitations has elapsed. Expiring
+ * one records an audit event that names the organization, so its key is held
+ * before the invitation's row, in the order an acceptance takes them.
+ */
+export function lockOrganizationWithElapsedInvitations(
+  executor: DatabaseExecutor,
+  input: { orgId: string; now: Date },
+) {
+  return executor
+    .selectFrom('organizations')
+    .select('organizations.id')
+    .where('organizations.id', '=', input.orgId)
+    .where((expression) =>
+      expression.exists(
+        expression
+          .selectFrom('organization_invitations')
+          .select('organization_invitations.id')
+          .whereRef('organization_invitations.org_id', '=', 'organizations.id')
+          .where('organization_invitations.status', '=', 'pending')
+          .where('organization_invitations.expires_at', '<=', input.now),
+      ),
+    )
+    .forKeyShare()
+    .executeTakeFirst();
+}
+
 export function expireElapsedInvitations(
   executor: DatabaseExecutor,
   input: {
@@ -350,7 +377,7 @@ export function transitionInvitation(
     invitationId: string;
     from: 'pending';
     lifecycle: {
-      status: 'accepted' | 'declined' | 'revoked' | 'expired';
+      status: 'declined' | 'revoked' | 'expired';
       status_changed_at: Date;
       status_changed_by: string | null;
       updated_at: Date;

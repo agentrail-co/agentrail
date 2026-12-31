@@ -42,6 +42,7 @@ import {
   lockUser,
   upsertAcceptedMembership,
 } from './repository.js';
+import { membershipDecidedSince } from './membership-decision.js';
 import {
   hashInvitationRequest,
   INVITATION_RESOURCE,
@@ -422,12 +423,24 @@ async function acceptResolvedInvitation(
     ) {
       throw new ExternalAuthAdapterError('contract_mismatch');
     }
-    let finalized: { invitation: InvitationRow; membership: { id: string } };
+    let finalized: {
+      invitation: InvitationRow;
+      membership: { id: string };
+      active: boolean;
+    };
     try {
       finalized = await database.transaction().execute(async (tx) => {
         const acceptedAt = now();
-        await lockUser(tx, identity.userId);
+        const person = await lockUser(tx, identity.userId);
         await lockActiveOrganization(tx, reserved.row.org_id);
+        const current = await lockMembershipByUser(tx, {
+          orgId: reserved.row.org_id,
+          userId: identity.userId,
+        });
+        const decided = membershipDecidedSince(current, operation);
+        if (decided && current.status !== 'active') {
+          throw new ConflictError(INVITATION_CHANGED_MESSAGE);
+        }
         const previous = await lockInvitation(tx, {
           orgId: reserved.row.org_id,
           invitationId: reserved.row.id,
@@ -443,18 +456,20 @@ async function acceptResolvedInvitation(
         if (!previous || !invitation) {
           throw new ConflictError(INVITATION_CHANGED_MESSAGE);
         }
-        const membership = await upsertAcceptedMembership(tx, {
-          externalAuthId: externalMembership.externalAuthId,
-          orgId: invitation.org_id,
-          userId: identity.userId,
-          role: invitation.role,
-          now: acceptedAt,
-          lifecycle: buildStatusChange({
-            status: 'active',
-            changedBy: identity.userId,
-            now: acceptedAt,
-          }),
-        });
+        const membership = decided
+          ? current
+          : await upsertAcceptedMembership(tx, {
+              externalAuthId: externalMembership.externalAuthId,
+              orgId: invitation.org_id,
+              userId: identity.userId,
+              role: invitation.role,
+              now: acceptedAt,
+              lifecycle: buildStatusChange({
+                status: 'active',
+                changedBy: identity.userId,
+                now: acceptedAt,
+              }),
+            });
         operation = await operations.markSucceeded(tx, {
           operationId: operation.id,
           leaseToken: owner.token,
@@ -473,34 +488,43 @@ async function acceptResolvedInvitation(
           },
           correlationId: operation.id,
         });
-        await audits.append(tx, {
-          orgId: invitation.org_id,
-          attribution: identity.attribution,
-          action: reserved.retainedMembership
-            ? MEMBERSHIP_REACTIVATED
-            : MEMBERSHIP_CREATED,
-          resourceType: 'membership',
-          resourceId: membership.id,
-          metadata: {
-            previousStatus: reserved.retainedMembership?.status ?? null,
-            nextStatus: 'active',
-            role: membership.role,
-          },
-          correlationId: operation.id,
-        });
-        return { invitation, membership };
+        if (!decided) {
+          await audits.append(tx, {
+            orgId: invitation.org_id,
+            attribution: identity.attribution,
+            action: reserved.retainedMembership
+              ? MEMBERSHIP_REACTIVATED
+              : MEMBERSHIP_CREATED,
+            resourceType: 'membership',
+            resourceId: membership.id,
+            metadata: {
+              previousStatus: reserved.retainedMembership?.status ?? null,
+              nextStatus: 'active',
+              role: membership.role,
+            },
+            correlationId: operation.id,
+          });
+        }
+        return { invitation, membership, active: person?.status === 'active' };
       });
     } catch (error) {
       // WorkOS already accepted the invitation; if local finalization hit a
-      // transient org lock timeout, hand back 202 pending so the UI follows
+      // lock timeout or a deadlock, hand back 202 pending so the UI follows
       // operation recovery instead of clearing the acceptance flow.
-      if (isPostgreSqlError(error) && error.code === '55P03') {
+      if (
+        isPostgreSqlError(error) &&
+        (error.code === '55P03' || error.code === '40P01')
+      ) {
         return {
           kind: 'pending',
           operation: authSyncOperationPendingResponse(operation),
         };
       }
       throw error;
+    }
+    // They have joined, but an account disabled meanwhile reads nothing.
+    if (!finalized.active) {
+      throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
     }
     return buildAcceptanceResult(
       context,

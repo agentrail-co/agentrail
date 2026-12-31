@@ -418,6 +418,7 @@ export function findMembershipForDirectory(
       'organization_memberships.external_auth_id',
       'organization_memberships.role',
       'organization_memberships.status',
+      'organization_memberships.status_changed_at',
       'organization_memberships.updated_at',
     ])
     .where('organizations.external_auth_id', '=', input.externalOrgId)
@@ -455,7 +456,7 @@ export function findMembershipByExternalAuthId(
  * two, this is the membership the directory reports, as WorkOS reports the
  * membership its acceptance created. Only an invitation the directory
  * accepted projects one, also when it is marked expired before it is
- * finalized.
+ * finalized. A membership changed since is the newer answer.
  */
 export function findInvitationAcceptedInDirectory(
   executor: DatabaseExecutor,
@@ -469,11 +470,15 @@ export function findInvitationAcceptedInDirectory(
       'organization_invitations.org_id',
     )
     .innerJoin('users', 'users.email', 'organization_invitations.email')
-    .select(['organization_invitations.role'])
+    .select([
+      'organization_invitations.role',
+      'organization_invitations.directory_accepted_at',
+    ])
     .where('organizations.external_auth_id', '=', input.externalOrgId)
     .where('users.external_auth_id', '=', input.externalUserId)
     .where('organization_invitations.status', 'in', ['pending', 'expired'])
     .where('organization_invitations.directory_accepted_at', 'is not', null)
+    .$narrowType<{ directory_accepted_at: Date }>()
     .orderBy('organization_invitations.directory_accepted_at', 'desc')
     .executeTakeFirst();
 }

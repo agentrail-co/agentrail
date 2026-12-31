@@ -225,8 +225,8 @@ export function createAuthSyncOperationRecoveryService(input: {
     );
   }
 
-  // The provider's own state is the evidence, so ours is not consulted.
-  function failNeverApplied(
+  // The caller has the evidence, so what we hold is not consulted again.
+  function failSettled(
     operation: AuthSyncOperation,
     ownerToken: string,
     errorCode: string,
@@ -360,7 +360,7 @@ export function createAuthSyncOperationRecoveryService(input: {
     resumeProviderWrite,
     reschedule,
     fail,
-    failNeverApplied,
+    failSettled,
     finalizeInvitation,
     finalizeOperation,
   };

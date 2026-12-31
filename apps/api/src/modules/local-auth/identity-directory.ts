@@ -205,7 +205,10 @@ export function createLocalIdentityDirectory({
         findInvitationAcceptedInDirectory(database, key),
       ]);
       let membership: ExternalAuthMembership | undefined;
-      if (accepting) {
+      if (
+        accepting &&
+        !(row && row.status_changed_at > accepting.directory_accepted_at)
+      ) {
         membership = {
           externalAuthId:
             row?.external_auth_id ??

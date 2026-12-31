@@ -1,4 +1,7 @@
-import type { IdentityContext } from '../../access/access-context-service.js';
+import {
+  INACTIVE_ACCOUNT_REFUSED,
+  type IdentityContext,
+} from '../../access/access-context-service.js';
 import { authSyncOperationResponse } from '../auth-sync-operations/operation-response.js';
 import {
   assertReplayMatches,
@@ -6,7 +9,11 @@ import {
 } from '../auth-sync-operations/idempotency-replay.js';
 import { classifyExternalAuthMutationError } from '../auth-sync-operations/provider-error-policy.js';
 import { buildStatusChange } from '../../domain/lifecycle-fields.js';
-import { ConflictError, recordNotFound } from '../../errors/index.js';
+import {
+  AuthorizationError,
+  ConflictError,
+  recordNotFound,
+} from '../../errors/index.js';
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import { requireConfirmedInvitationRevocation } from './external-invitation-validation.js';
 import {
@@ -123,6 +130,7 @@ async function restrictInvitation(
       externalOrgId = access.externalAuthOrgId;
     } else {
       actor = await lockActiveUser(tx, input.identity.userId);
+      if (!actor) throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
       const organization = await lockActiveOrganization(tx, input.orgId);
       if (!organization?.external_auth_id) throw recordNotFound('invitation');
       externalOrgId = organization.external_auth_id;

@@ -94,10 +94,11 @@ export interface RecoveryContext {
   ) => Promise<void>;
 
   /**
-   * Fails an operation the provider's own state proves never took effect,
-   * `outcome_unknown` included, which `fail` leaves to an operator.
+   * Fails an operation whose end is known, `outcome_unknown` included, which
+   * `fail` leaves to an operator: the provider's own state proves it never
+   * took effect, or a newer decision of ours has replaced it.
    */
-  readonly failNeverApplied: (
+  readonly failSettled: (
     operation: AuthSyncOperation,
     ownerToken: string,
     errorCode: string,
