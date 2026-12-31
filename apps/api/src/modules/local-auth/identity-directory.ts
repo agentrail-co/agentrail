@@ -50,7 +50,7 @@ export interface LocalIdentityDirectoryDependencies {
   readonly database: DatabaseRuntime['db'];
   /** Signs the token in each invitation's acceptance link. */
   readonly invitationKey: Buffer;
-  /** Where an invitation's acceptance link opens: the web app's origin. */
+  /** The web app's origin. Its `/invitations/open` reads a link's token. */
   readonly webAppUrl: string;
   readonly now?: () => Date;
 }
@@ -66,14 +66,14 @@ function invitationStatusOf(
 ): ExternalAuthInvitationStatus {
   switch (status) {
     case 'pending':
+    case 'expired':
       // Accepted in the directory, not yet finalized by the service: the
       // directory's answer is accepted, as WorkOS's is.
       if (directoryAcceptedAt !== null) return 'accepted';
+      if (status === 'expired') return 'expired';
       return expiresAt !== null && expiresAt <= now ? 'expired' : 'pending';
     case 'accepted':
       return 'accepted';
-    case 'expired':
-      return 'expired';
     case 'revoked':
     case 'declined':
     case 'failed':
@@ -95,7 +95,7 @@ export function createLocalIdentityDirectory({
   now = () => new Date(),
 }: LocalIdentityDirectoryDependencies): IdentityDirectory {
   const acceptanceUrlOf = (invitationId: string) => {
-    const url = new URL('/invitations/accept', webAppUrl);
+    const url = new URL('/invitations/open', webAppUrl);
     url.searchParams.set(
       'invitation_token',
       invitationTokenOf(invitationId, invitationKey),
@@ -205,7 +205,10 @@ export function createLocalIdentityDirectory({
         findInvitationAcceptedInDirectory(database, key),
       ]);
       let membership: ExternalAuthMembership | undefined;
-      if (accepting) {
+      if (
+        accepting &&
+        !(row && row.status_changed_at > accepting.directory_accepted_at)
+      ) {
         membership = {
           externalAuthId:
             row?.external_auth_id ??

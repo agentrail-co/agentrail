@@ -227,7 +227,7 @@ function canFinalizeInvitation(
     return false;
   }
   if (snapshot.action === 'invitation_accept') {
-    return invitation.status === 'pending';
+    return invitation.status === 'pending' || invitation.status === 'expired';
   }
   if (snapshot.action === 'invitation_decline') {
     return invitation.status === 'declined';

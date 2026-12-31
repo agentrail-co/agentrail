@@ -5,11 +5,15 @@ import type {
   PendingInvitationListResponse,
 } from '@agentrail/contracts';
 
-import type { IdentityContext } from '../../access/access-context-service.js';
+import {
+  INACTIVE_ACCOUNT_REFUSED,
+  type IdentityContext,
+} from '../../access/access-context-service.js';
 import {
   decodeTimestampIdCursor,
   encodeTimestampIdCursor,
 } from '../../domain/keyset-cursor.js';
+import { AuthorizationError } from '../../errors/index.js';
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import { expireInvitationsWithAudit } from './expire-invitations.js';
 import {
@@ -18,10 +22,7 @@ import {
   listOrganizationInvitationsPage,
   listPendingInvitationsPage,
 } from './repository.js';
-import {
-  InvitationAccountMismatchError,
-  invitationSummary,
-} from './invitation-response.js';
+import { invitationSummary } from './invitation-response.js';
 import type { InvitationWorkflowContext } from './service-types.js';
 
 export function createInvitationReadService(
@@ -63,7 +64,7 @@ export function createInvitationReadService(
     ): Promise<PendingInvitationListResponse> {
       const user = await findUser(database, identity.userId);
       if (!user || user.status !== 'active') {
-        throw new InvitationAccountMismatchError();
+        throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
       }
       const cursor = decodeTimestampIdCursor(
         'pending_invitations',
