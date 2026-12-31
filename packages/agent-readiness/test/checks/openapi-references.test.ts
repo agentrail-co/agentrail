@@ -69,7 +69,7 @@ it('parses a file several descriptions refer to once for all of them', () => {
   const shared = file('/shared.yaml', 'Example:\n  type: object\n');
   const readsOf = (descriptions: number) => {
     shared.bodyRead.mockClear();
-    const parsedFiles = new WeakMap();
+    const parsedFiles: Parameters<typeof inspectReferences>[3] = new WeakMap();
     for (let n = 0; n < descriptions; n++) {
       const { reason } = inspectReferences(
         {
