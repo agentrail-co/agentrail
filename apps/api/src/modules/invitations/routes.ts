@@ -1,7 +1,10 @@
 import type { ZodTypeProvider } from '@fastify/type-provider-zod';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { invitationLinkSchema } from '@agentrail/contracts';
+import {
+  invitationLinkSchema,
+  type InvitationAcceptanceResponse,
+} from '@agentrail/contracts';
 import { recordNotFound } from '../../errors/index.js';
 
 import {
@@ -40,6 +43,23 @@ export const invitationRoutes: FastifyPluginAsync<InvitationRoutesOptions> = (
   { invitationService, accountObserver },
 ) => {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
+  // The person's email is the invited one, which WorkOS verified before the
+  // bootstrap that made their account.
+  const observeJoin = (
+    request: FastifyRequest,
+    { membership }: InvitationAcceptanceResponse,
+  ) =>
+    accountObserver?.observe(request, () => ({
+      surface: 'browser',
+      checkpoint: 'account_joined',
+      authMethod: 'unknown',
+      principalId: membership.userId,
+      account: { kind: 'user', id: membership.userId },
+      email: membership.email,
+      emailVerified: true,
+      idempotencyKey: `account_joined:${membership.id}`,
+    }));
 
   typedApp.get(
     '/v1/invitations/pending',
@@ -168,22 +188,50 @@ export const invitationRoutes: FastifyPluginAsync<InvitationRoutesOptions> = (
         request.headers['idempotency-key'],
       );
       switch (outcome.kind) {
-        case 'accepted': {
-          const { membership } = outcome.acceptance;
-          // The person's email is the invited one, which WorkOS verified
-          // before the bootstrap that made their account.
-          accountObserver?.observe(request, () => ({
-            surface: 'browser',
-            checkpoint: 'account_joined',
-            authMethod: 'unknown',
-            principalId: membership.userId,
-            account: { kind: 'user', id: membership.userId },
-            email: membership.email,
-            emailVerified: true,
-            idempotencyKey: `account_joined:${membership.id}`,
-          }));
+        case 'accepted':
+          observeJoin(request, outcome.acceptance);
           return reply.code(200).send(outcome.acceptance);
-        }
+        case 'replayed':
+          return reply.code(200).send(outcome.operation);
+        case 'pending':
+          return reply.code(202).send(outcome.operation);
+      }
+    },
+  );
+
+  typedApp.post(
+    '/v1/invitations/:invitationId/accept',
+    {
+      preHandler: [
+        app.requireActiveIdentity,
+        app.requireHumanSession,
+        app.rateLimit(authenticatedRouteRateLimit),
+      ],
+      config: authenticatedRateLimitedRouteConfig,
+      schema: {
+        operationId: 'acceptMyPendingInvitation',
+        summary: "Accept one of the signed-in user's pending invitations",
+        headers: invitationCommandHeadersSchema,
+        params: invitationParamsSchema,
+        response: {
+          200: z.union([
+            invitationAcceptanceResponseSchema,
+            authSyncOperationResponseSchema,
+          ]),
+          202: authSyncOperationPendingResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const outcome = await invitationService.acceptPending(
+        identityContextOf(request),
+        request.params.invitationId,
+        request.headers['idempotency-key'],
+      );
+      switch (outcome.kind) {
+        case 'accepted':
+          observeJoin(request, outcome.acceptance);
+          return reply.code(200).send(outcome.acceptance);
         case 'replayed':
           return reply.code(200).send(outcome.operation);
         case 'pending':
