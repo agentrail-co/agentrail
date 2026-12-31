@@ -510,6 +510,14 @@ function links(
   return { items, complete };
 }
 
+/** A file an API description refers to, from the capture that names it. */
+interface FileReference {
+  source: Observation;
+  url: string;
+  contextUrl: string;
+  key: string;
+}
+
 export async function collectMetadataGraph(
   sources: readonly Observation[],
   context: CollectionContext,
@@ -607,7 +615,12 @@ export async function collectMetadataGraph(
     Observation[],
     {
       reads: number;
-      refs: Pick<ReturnType<typeof inspectReferences>, 'reason' | 'edges'>;
+      refs: {
+        reason: string | null;
+        follows: readonly FileReference[];
+        /** One of its references is no address the scan may read. */
+        broken: boolean;
+      };
     }
   >();
   function expandReferences(depth: number, final = false) {
@@ -633,7 +646,22 @@ export async function collectMetadataGraph(
         const { reason, edges } = inspectReferences(parsed.value, root, {
           observations,
         });
-        refs = { reason, edges };
+        const follows = edges.flatMap((edge): FileReference[] => {
+          const source = byId.get(edge.sourceObservationId);
+          const url = publicLinkUrl(edge.url),
+            contextUrl = publicLinkUrl(edge.contextUrl);
+          return source && url && contextUrl
+            ? [
+                {
+                  source,
+                  url,
+                  contextUrl,
+                  key: JSON.stringify([source.id, url, contextUrl]),
+                },
+              ]
+            : [];
+        });
+        refs = { reason, follows, broken: follows.length < edges.length };
         inspected.set(group, { reads, refs });
       }
       if (final && (parsed.reason || refs?.reason)) {
@@ -641,20 +669,16 @@ export async function collectMetadataGraph(
         complete = false;
       }
       if (final || !refs) continue;
-      for (const edge of refs.edges) {
-        const source = byId.get(edge.sourceObservationId);
-        const url = publicLinkUrl(edge.url),
-          contextUrl = publicLinkUrl(edge.contextUrl);
-        if (!source || !url || !contextUrl) {
-          for (const member of group) incomplete.add(member.id);
-          complete = false;
-          continue;
-        }
+      if (refs.broken) {
+        for (const member of group) incomplete.add(member.id);
+        complete = false;
+      }
+      for (const { source, url, contextUrl, key } of refs.follows) {
         const linked = captureAssociations.get(source.id) ?? [source];
-        const reference = JSON.stringify([source.id, url, contextUrl]);
-        const unfollowed = linked.slice(followed.get(reference) ?? 0);
-        followed.set(reference, linked.length);
-        for (const associated of unfollowed) {
+        const before = followed.get(key) ?? 0;
+        if (before === linked.length) continue;
+        followed.set(key, linked.length);
+        for (const associated of linked.slice(before)) {
           pending.add({
             depth,
             input: {

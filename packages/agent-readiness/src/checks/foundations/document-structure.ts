@@ -189,10 +189,10 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
   const labels = new Map<string, Element[]>();
   for (const element of elements) {
     if (element.tagName !== 'label') continue;
-    const named = attr(element, 'for');
-    const same = labels.get(named);
+    const target = attr(element, 'for');
+    const same = labels.get(target);
     if (same) same.push(element);
-    else labels.set(named, [element]);
+    else labels.set(target, [element]);
   }
   // One label can hold, or be named by, any number of controls.
   const texts = new Map<Element, string>();
@@ -201,6 +201,15 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
     if (known === undefined) {
       known = textOf(element);
       texts.set(element, known);
+    }
+    return known;
+  };
+  const named = new Map<string, string>();
+  const labelFor = (id: string) => {
+    let known = named.get(id);
+    if (known === undefined) {
+      known = (labels.get(id) ?? []).map(labelText).join(' ');
+      named.set(id, known);
     }
     return known;
   };
@@ -230,7 +239,7 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
         references.map(labelText).join(' ').trim() ||
         attr(e, 'aria-label').trim();
       const id = attr(e, 'id');
-      const label = ((id && labels.get(id)) || []).map(labelText).join(' ');
+      const label = id && labelFor(id);
       let parent: Node | null = e.parentNode;
       let enclosing = '';
       for (let depth = 0; parent && depth < 128; depth++) {

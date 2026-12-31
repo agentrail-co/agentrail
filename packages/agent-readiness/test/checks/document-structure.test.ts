@@ -23,6 +23,11 @@ it.each([
     ['Search', 'Search', 'Search'],
   ],
   [
+    'thousands of controls and labels of one name',
+    `${'<input id="same">'.repeat(20_000)}${'<label for="same">x</label>'.repeat(20_000)}`,
+    Array.from({ length: 3 }, () => Array(20_000).fill('x').join(' ')),
+  ],
+  [
     'thousands of controls named by one element',
     `<div id="name">Search ${'<i></i>'.repeat(35_000)}</div>${'<input aria-labelledby="name">'.repeat(5_000)}`,
     ['Search', 'Search', 'Search'],

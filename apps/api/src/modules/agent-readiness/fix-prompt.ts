@@ -93,21 +93,23 @@ export function remediationInput(input: {
 /**
  * The fields of a metadata document a fix most often needs: the endpoints of
  * a sign-in server or a protected resource, or the name and version of an API
- * description; the examples of an auth.md. A finding also rests on evidence
- * that keeps no body, and so has no fields to read: a page as Chrome rendered
- * it, or an MCP server's handshake.
+ * description; the examples of an auth.md. Two kinds of evidence never keep a
+ * body, and so have no fields to read: a page as Chrome rendered it, and an
+ * MCP server's handshake. Any other successful read without one is broken
+ * evidence, which `document` refuses.
  */
 function facts(
   observation: Observation,
 ): Array<{ name: string; value: string }> {
-  const { text } = observation.response;
-  if (text === null) return [];
   const operation = metadata(observation)?.operation;
+  if (observation.kind === 'browser' || operation === 'mcp.runtime') return [];
   if (operation === 'auth.instructions')
-    return parseAuthMd(text).examples.map((example) => ({
-      name: example.field,
-      value: clipUtf8(example.value, SNIPPET_BYTES),
-    }));
+    return parseAuthMd(observation.response.text ?? '').examples.map(
+      (example) => ({
+        name: example.field,
+        value: clipUtf8(example.value, SNIPPET_BYTES),
+      }),
+    );
   const parsed = document(observation, true);
   if (parsed.reason !== null || !object(parsed.value)) return [];
   const value = parsed.value;

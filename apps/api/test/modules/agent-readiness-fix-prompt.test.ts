@@ -26,6 +26,34 @@ const bodiless = (
     ...read,
   }) as Observation;
 
+/** The fix prompt's input for one finding that rests on `evidence`. */
+function inputFor(evidence: readonly Observation[]) {
+  const evidenceIds = evidence.map((o) => o.id);
+  const finding: AgentReadinessFinding = {
+    checkId: 'example-check',
+    checkVersion: '1',
+    resourceId: 'home',
+    surfaceIds: ['website'],
+    outcome: 'fail',
+    reasonCode: 'example.reason',
+    evidenceIds,
+    assertions: [
+      {
+        id: 'part',
+        outcome: 'fail',
+        reasonCode: 'example.reason',
+        evidenceIds,
+      },
+    ],
+  };
+  return remediationInput({
+    scanId: SCAN_ID,
+    targets: [{ id: 'website', kind: 'website', url: PAGE }],
+    findings: [{ findingId: `${SCAN_ID}:0`, finding, resourceUrl: PAGE }],
+    observations: new Map(evidence.map((o) => [o.id, o])),
+  });
+}
+
 it('writes a fix prompt for a finding that rests on a page seen in Chrome and an MCP handshake, which keep no body', () => {
   // Fails if someone reads every piece of evidence as a metadata document:
   // asking the engine for a body the collector never keeps throws, and the
@@ -45,33 +73,8 @@ it('writes a fix prompt for a finding that rests on a page seen in Chrome and an
       },
     }),
   ];
-  const evidenceIds = evidence.map((o) => o.id);
-  const finding: AgentReadinessFinding = {
-    checkId: 'example-check',
-    checkVersion: '1',
-    resourceId: 'browser-view',
-    surfaceIds: ['website'],
-    outcome: 'fail',
-    reasonCode: 'example.reason',
-    evidenceIds,
-    assertions: [
-      {
-        id: 'part',
-        outcome: 'fail',
-        reasonCode: 'example.reason',
-        evidenceIds,
-      },
-    ],
-  };
 
-  const input = remediationInput({
-    scanId: SCAN_ID,
-    targets: [{ id: 'website', kind: 'website', url: PAGE }],
-    findings: [{ findingId: `${SCAN_ID}:0`, finding, resourceUrl: PAGE }],
-    observations: new Map(evidence.map((o) => [o.id, o])),
-  });
-
-  expect(input.findings[0]?.evidence).toEqual(
+  expect(inputFor(evidence).findings[0]?.evidence).toEqual(
     evidence.map((o) => ({
       evidenceId: o.id,
       state: 'available',
@@ -82,4 +85,12 @@ it('writes a fix prompt for a finding that rests on a page seen in Chrome and an
       truncated: false,
     })),
   );
+});
+
+it('refuses a page read in full whose body is lost', () => {
+  // Fails if someone answers for any evidence without a body: a lost one then
+  // reads as a page with nothing on it, and nobody is told.
+  expect(() =>
+    inputFor([bodiless('home', { kind: 'http', payload: null })]),
+  ).toThrow('Reading a response body failed: the evidence holds none');
 });
