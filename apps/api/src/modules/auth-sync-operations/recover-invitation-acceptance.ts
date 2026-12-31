@@ -17,6 +17,7 @@ import {
 } from './recovery-repository.js';
 import {
   finalizeInvitationAcceptance,
+  findLaterInvitation,
   findMembershipByUser,
   lockActiveOrganization,
   lockInvitation,
@@ -140,6 +141,15 @@ export async function recoverInvitationAcceptance(
     };
   }
   current = await deps.renewBeforeProviderCall(current, ownerToken);
+  const later = await findLaterInvitation(deps.database, {
+    orgId: context.orgId,
+    invitationId: context.invitationId,
+  });
+  // Whether it is sent decides whether it replaces this one.
+  if (later?.status === 'issuing') {
+    await deps.reschedule(current, ownerToken, DEFAULT_RETRY_MS);
+    return { operationId: operation.id, outcome: 'rescheduled' };
+  }
   // A membership changed since the acceptance began needs no evidence of the
   // provider's: it is not replaced.
   const decidedSince = membershipDecidedSince(
@@ -147,7 +157,7 @@ export async function recoverInvitationAcceptance(
     operation,
   );
   let externalMembership: ExternalAuthMembership | undefined;
-  if (!decidedSince) {
+  if (!later && !decidedSince) {
     let memberships: ExternalAuthMembership[];
     try {
       memberships = await deps.externalAuth.listMemberships({
@@ -203,14 +213,22 @@ export async function recoverInvitationAcceptance(
       userId,
     });
     const decided = membershipDecidedSince(membership, operation);
-    // Removed, or left, since: the acceptance must not bring them back.
-    if (decided && membership.status !== 'active') return 'replaced' as const;
-    if (!decided && !externalMembership) throw new AuthSyncLeaseLostError();
     const invitation = await lockInvitation(tx, {
       orgId: context.orgId,
       invitationId: context.invitationId,
     });
     if (!invitation) throw new AuthSyncLeaseLostError();
+    // Invited again, removed, or left since: the older acceptance yields.
+    if (
+      (decided && membership.status !== 'active') ||
+      (await findLaterInvitation(tx, {
+        orgId: context.orgId,
+        invitationId: invitation.id,
+      }))
+    ) {
+      return 'replaced' as const;
+    }
+    if (!decided && !externalMembership) throw new AuthSyncLeaseLostError();
     const accepted = await finalizeInvitationAcceptance(tx, {
       invitationId: invitation.id,
       lifecycle: buildStatusChange({
@@ -254,11 +272,7 @@ export async function recoverInvitationAcceptance(
     return 'joined' as const;
   });
   if (settled === 'replaced') {
-    await deps.failSettled(
-      current,
-      ownerToken,
-      'RECOVERY_MEMBERSHIP_CHANGED_SINCE',
-    );
+    await deps.failSettled(current, ownerToken, 'RECOVERY_ACCEPTANCE_REPLACED');
     return { operationId: operation.id, outcome: 'failed' };
   }
   return { operationId: operation.id, outcome: 'succeeded' };

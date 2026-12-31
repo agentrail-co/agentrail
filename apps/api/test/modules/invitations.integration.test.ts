@@ -798,15 +798,43 @@ describe('organization invitations', () => {
     );
   });
 
-  // Fails if someone lets an old acceptance overwrite the membership, or the
-  // local directory answer with the old one: a removed person would be back,
-  // or a Member an Admin.
+  // Fails if someone lets an old Admin acceptance win over what was decided
+  // since, or the local directory answer with it: a removed person would be
+  // back, and someone invited again as a Member would be an Admin.
   it.each([
-    ['removed', 'inactive', 'failed'],
-    ['a Member', 'active', 'succeeded'],
+    {
+      since: 'removed',
+      membership: 'inactive',
+      later: null,
+      outcome: 'failed',
+    },
+    {
+      since: 'made a member',
+      membership: 'active',
+      later: null,
+      outcome: 'succeeded',
+    },
+    {
+      since: 'invited again',
+      membership: null,
+      later: 'pending',
+      outcome: 'failed',
+    },
+    {
+      since: 'invited again and revoked',
+      membership: null,
+      later: 'revoked',
+      outcome: 'failed',
+    },
+    {
+      since: 'invited again, not sent yet',
+      membership: null,
+      later: 'issuing',
+      outcome: 'rescheduled',
+    },
   ] as const)(
-    'leaves a person who has since joined by another invitation %s',
-    async (_since, membershipStatus, outcome) => {
+    'leaves a person who was $since since an unfinished acceptance as they are',
+    async ({ membership, later, outcome }) => {
       await withApiDatabaseTestFixture(async ({ runtime }) => {
         const minutesAgo = (minutes: number) =>
           new Date(Date.now() - minutes * 60_000);
@@ -824,7 +852,11 @@ describe('organization invitations', () => {
         }).insert(runtime.db);
         await runtime.db
           .updateTable('organization_invitations')
-          .set({ status: 'expired', directory_accepted_at: minutesAgo(60) })
+          .set({
+            status: 'expired',
+            directory_accepted_at: minutesAgo(60),
+            created_at: minutesAgo(15 * 24 * 60),
+          })
           .where('id', '=', old.id)
           .execute();
         const operation = await runtime.db
@@ -849,12 +881,35 @@ describe('organization invitations', () => {
           })
           .returning('id')
           .executeTakeFirstOrThrow();
-        const since = await membershipBuilder({
-          orgId: graph.organization.id,
-          userId: invitee.id,
-          role: 'member',
-          status: membershipStatus,
-        }).insert(runtime.db);
+        if (membership) {
+          await membershipBuilder({
+            orgId: graph.organization.id,
+            userId: invitee.id,
+            role: 'member',
+            status: membership,
+          }).insert(runtime.db);
+        }
+        if (later) {
+          await runtime.db
+            .insertInto('organization_invitations')
+            .values({
+              ...invitationBuilder({
+                orgId: graph.organization.id,
+                invitedBy: graph.user.id,
+                email: invitee.email,
+                statusChangedAt: minutesAgo(5),
+              }).build(),
+              status: later,
+              ...(later === 'issuing'
+                ? { external_auth_id: null, expires_at: null }
+                : {}),
+              created_at: minutesAgo(5),
+            })
+            .execute();
+        }
+        const asTheyAre = membership
+          ? [{ role: 'member', status: membership }]
+          : [];
         const directory = createLocalIdentityDirectory({
           database: runtime.db,
           invitationKey: Buffer.alloc(32, 1),
@@ -872,18 +927,18 @@ describe('organization invitations', () => {
         expect(
           await runtime.db
             .selectFrom('organization_memberships')
-            .select(['id', 'role', 'status'])
+            .select(['role', 'status'])
             .where('org_id', '=', graph.organization.id)
             .where('user_id', '=', invitee.id)
             .execute(),
-        ).toEqual([{ id: since.id, role: 'member', status: membershipStatus }]);
+        ).toEqual(asTheyAre);
         expect(
           await directory.listMemberships({
             externalOrgId,
             externalUserId: invitee.external_auth_id,
             statuses: ['active', 'inactive'],
           }),
-        ).toMatchObject([{ role: 'member', status: membershipStatus }]);
+        ).toMatchObject(asTheyAre);
       });
     },
     120_000,
@@ -1053,6 +1108,43 @@ describe('organization invitations', () => {
         },
         { maxConnections: 6 },
       );
+    }, 120_000);
+
+    // Fails if someone saves an acceptance without looking for a later
+    // invitation: the person would join with the role the Admin has replaced.
+    it('yields to an invitation sent again during the provider call', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept, invitee } = await acceptingApp(
+          runtime,
+          async () => {
+            const { id, created_at, ...sent } = await runtime.db
+              .updateTable('organization_invitations')
+              .set({ status: 'expired' })
+              .where('email', '=', 'racing@example.com')
+              .returningAll()
+              .executeTakeFirstOrThrow();
+            await runtime.db
+              .insertInto('organization_invitations')
+              .values({
+                ...sent,
+                status: 'pending',
+                external_auth_id: `${id}-again`,
+                created_at: new Date(created_at.getTime() + 1_000),
+              })
+              .execute();
+          },
+        );
+        const yielded = await accept();
+        expect(yielded.statusCode, yielded.body).toBe(409);
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select('id')
+            .where('user_id', '=', invitee.id)
+            .execute(),
+        ).toEqual([]);
+        await app.close();
+      });
     }, 120_000);
 
     // Fails if someone answers a person disabled meanwhile with the

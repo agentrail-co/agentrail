@@ -394,6 +394,33 @@ export function transitionInvitation(
 }
 
 /**
+ * A later invitation of the same person to the same organization. It is the
+ * Admin's newer decision, revoked or not, so an older acceptance yields to
+ * it. One that failed was never sent and decides nothing.
+ */
+export function findLaterInvitation(
+  executor: DatabaseExecutor,
+  input: { orgId: string; invitationId: string },
+) {
+  // Compared in PostgreSQL: a `Date` drops the microseconds it stores, and
+  // the invitation would be later than itself.
+  return executor
+    .selectFrom('organization_invitations as later')
+    .innerJoin('organization_invitations as invitation', (join) =>
+      join
+        .onRef('invitation.org_id', '=', 'later.org_id')
+        .onRef('invitation.email', '=', 'later.email')
+        .onRef('invitation.created_at', '<', 'later.created_at'),
+    )
+    .select(['later.id', 'later.status'])
+    .where('invitation.org_id', '=', input.orgId)
+    .where('invitation.id', '=', input.invitationId)
+    .where('later.status', '!=', 'failed')
+    .orderBy('later.created_at', 'desc')
+    .executeTakeFirst();
+}
+
+/**
  * Records an acceptance the provider has confirmed. It accepts only an
  * unexpired invitation, so one we marked expired before our own save was
  * accepted first, and the acceptance stands.

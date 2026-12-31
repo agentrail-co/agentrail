@@ -31,6 +31,7 @@ import {
   findAcceptanceContext,
   findInvitationByExternalAuthId,
   findInvitationByIdAndEmail,
+  findLaterInvitation,
   findMemberResponse,
   findMembershipByUser,
   findUser,
@@ -438,7 +439,13 @@ async function acceptResolvedInvitation(
           userId: identity.userId,
         });
         const decided = membershipDecidedSince(current, operation);
-        if (decided && current.status !== 'active') {
+        if (
+          (decided && current.status !== 'active') ||
+          (await findLaterInvitation(tx, {
+            orgId: reserved.row.org_id,
+            invitationId: reserved.row.id,
+          }))
+        ) {
           throw new ConflictError(INVITATION_CHANGED_MESSAGE);
         }
         const previous = await lockInvitation(tx, {
