@@ -15,11 +15,12 @@ import { RequestError } from '../../components/feedback/request-error';
 import { CommandFeedback } from '../../components/feedback/command-feedback';
 import { routes } from '../../lib/routes';
 import { invitationCopy as copy } from './copy';
-import { useAcceptInvitation } from './use-accept-invitation';
+import { isRejected, useAcceptInvitation } from './use-accept-invitation';
 // A refusal says why in the API's words; a failure falls back to the
 // default request error.
 function invitationFailure(error: unknown) {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500
+  return error instanceof ApiError &&
+    ((error.status >= 400 && error.status < 500) || isRejected(error))
     ? error.message
     : undefined;
 }

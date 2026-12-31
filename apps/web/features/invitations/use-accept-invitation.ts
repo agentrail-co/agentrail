@@ -9,9 +9,9 @@ import { useOrganizationTransition } from '../../lib/auth/use-organization-trans
 import { blockSession } from '../../lib/auth/session-events';
 import { routes } from '../../lib/routes';
 
-// The identity provider refused it for good. A 5xx otherwise leaves the outcome
-// unknown, and checking this one would only be refused again.
-function isRejected(error: unknown) {
+// The identity provider refused the request, so this press joined nothing. Any
+// other 5xx leaves the outcome unknown.
+export function isRejected(error: unknown) {
   return error instanceof ApiError && error.code === 'UPSTREAM_REJECTED';
 }
 

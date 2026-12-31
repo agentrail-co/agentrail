@@ -361,6 +361,16 @@ async function acceptResolvedInvitation(
       reserved.operation,
     );
   }
+  if (reserved.operation.status === 'failed') {
+    throw new TerminalThirdPartyError(INVITATION_NOT_ACCEPTED_MESSAGE);
+  }
+  // The same request, sent twice at once, is already being accepted.
+  if (reserved.operation.leaseToken !== owner.token) {
+    return {
+      kind: 'pending',
+      operation: authSyncOperationPendingResponse(reserved.operation),
+    };
+  }
   let operation = await markStarted(reserved.operation, owner.token);
   try {
     operation = await renew(operation, owner.token);

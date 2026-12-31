@@ -120,6 +120,13 @@ function InvitationsBody({
   const [open, setOpen] = useState(false);
   const [accepting, setAccepting] = useState<IncomingInvitation>();
   const { command, pending, accept } = useAcceptInvitation();
+  function start(invitation: IncomingInvitation) {
+    setAccepting(invitation);
+    // The control pressed can go away, and the focus with it.
+    void accept({ invitationId: invitation.id }).then(() =>
+      heading.current?.focus(),
+    );
+  }
   return (
     <>
       {identity.isError ? (
@@ -147,7 +154,7 @@ function InvitationsBody({
         <AcceptanceFeedback
           command={command}
           pending={pending}
-          check={() => void accept({ invitationId: accepting.id })}
+          check={() => start(accepting)}
         />
       ) : null}
       {/* Someone already inside the shell has access; the entry frame offers
@@ -175,13 +182,7 @@ function InvitationsBody({
           }
           acceptingId={pending ? accepting?.id : undefined}
           locked={pending || isRecovering(command)}
-          accept={(invitation) => {
-            setAccepting(invitation);
-            // A refusal can remove the row, and the focus with it.
-            void accept({ invitationId: invitation.id }).then(() =>
-              heading.current?.focus(),
-            );
-          }}
+          accept={start}
           decline={(invitation) => {
             // An earlier refusal is not about this invitation.
             setAccepting(undefined);
