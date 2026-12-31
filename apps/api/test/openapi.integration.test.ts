@@ -124,6 +124,7 @@ describe('OpenAPI routes', () => {
       'POST /v1/organization-switches/prepare',
       'POST /v1/organizations/{orgId}/invitations',
       'POST /v1/invitations/accept',
+      'POST /v1/invitations/{invitationId}/accept',
       'POST /v1/invitations/{invitationId}/decline',
       'POST /v1/organizations/{orgId}/invitations/{invitationId}/revoke',
       'POST /v1/organizations/{orgId}/invitations/{invitationId}/resend',
@@ -153,6 +154,7 @@ describe('OpenAPI routes', () => {
       ['POST /v1/organizations/{orgId}/leave', ['200']],
       ['POST /v1/organizations/{orgId}/invitations', ['200', '201', '202']],
       ['POST /v1/invitations/accept', ['200', '202']],
+      ['POST /v1/invitations/{invitationId}/accept', ['200', '202']],
       ['POST /v1/invitations/{invitationId}/decline', ['200']],
       [
         'POST /v1/organizations/{orgId}/invitations/{invitationId}/revoke',

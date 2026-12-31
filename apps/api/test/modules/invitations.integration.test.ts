@@ -1,4 +1,5 @@
 import type { DatabaseRuntime } from '@agentrail/db';
+import { sql } from 'kysely';
 import { describe, expect, it } from 'vitest';
 
 import { buildApp } from '../../src/app.js';
@@ -339,6 +340,255 @@ describe('organization invitations', () => {
 
       await app.close();
     });
+  }, 120_000);
+
+  it('accepts from the personal list only for the invited, verified person while the invitation is open', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const graph = await insertActiveOrganizationGraph(runtime.db, {
+        userExternalAuthId: 'external-list-admin',
+        orgExternalAuthId: 'external-list-org',
+      });
+      const invitee = await userBuilder({
+        externalAuthId: 'external-list-invitee',
+        email: 'list-invitee@example.com',
+      }).insert(runtime.db);
+      const stranger = await userBuilder({
+        externalAuthId: 'external-list-stranger',
+        email: 'list-stranger@example.com',
+      }).insert(runtime.db);
+      const invitation = await invitationBuilder({
+        orgId: graph.organization.id,
+        invitedBy: graph.user.id,
+        externalAuthId: 'external-list-invitation',
+        email: invitee.email,
+        statusChangedAt: NOW,
+      }).insert(runtime.db);
+      let currentPrincipal = principal(stranger.external_auth_id);
+      let currentTime = NOW;
+      let emailVerified = true;
+      let providerStatus: ExternalAuthInvitation['status'] = 'pending';
+      let providerAccepts = 0;
+      const providerInvitation = (): ExternalAuthInvitation => ({
+        externalAuthId: invitation.external_auth_id!,
+        externalOrgId: graph.organization.external_auth_id!,
+        email: invitee.email,
+        role: 'member',
+        status: providerStatus,
+        issuedAt: NOW,
+        expiresAt: EXPIRES_AT,
+        inviterExternalUserId: graph.user.external_auth_id,
+        acceptedExternalUserId: null,
+        updatedAt: NOW,
+      });
+      const app = await buildApp({
+        config,
+        database: databaseWithoutClose(runtime),
+        authTenant: {
+          accessTokenVerifier: {
+            verifyAccessToken: () => Promise.resolve(currentPrincipal),
+          },
+          externalAuth: createExternalAuthStub({
+            getInvitation: () =>
+              Promise.resolve({
+                ...providerInvitation(),
+                acceptanceUrl: 'https://example.test/private-invitation-token',
+              }),
+            getUser: () =>
+              Promise.resolve({
+                externalAuthId: invitee.external_auth_id,
+                email: invitee.email,
+                emailVerified,
+                updatedAt: NOW,
+              }),
+            acceptInvitation: () => {
+              providerAccepts += 1;
+              providerStatus = 'accepted';
+              return Promise.resolve(providerInvitation());
+            },
+            listMemberships: () =>
+              Promise.resolve([
+                {
+                  externalAuthId: 'external-list-membership',
+                  externalOrgId: graph.organization.external_auth_id!,
+                  externalUserId: invitee.external_auth_id,
+                  role: 'member',
+                  status: 'active',
+                  updatedAt: NOW,
+                },
+              ]),
+          }),
+          now: () => currentTime,
+        },
+      });
+      const accept = (idempotencyKey: string) =>
+        app.inject({
+          method: 'POST',
+          url: `/v1/invitations/${invitation.id}/accept`,
+          headers: {
+            authorization: 'Bearer test-access-token',
+            'idempotency-key': idempotencyKey,
+          },
+        });
+
+      const byStranger = await accept('list-stranger');
+      expect(byStranger.statusCode, byStranger.body).toBe(404);
+      expect(byStranger.body).not.toContain(graph.organization.name);
+      expect(byStranger.body).not.toContain(invitee.email);
+
+      currentPrincipal = principal(invitee.external_auth_id);
+      emailVerified = false;
+      const unverified = await accept('list-unverified');
+      expect(unverified.statusCode, unverified.body).toBe(403);
+      emailVerified = true;
+
+      currentTime = EXPIRES_AT;
+      const expired = await accept('list-expired');
+      expect(expired.statusCode, expired.body).toBe(409);
+      currentTime = NOW;
+
+      providerStatus = 'revoked';
+      const revoked = await accept('list-revoked');
+      expect(revoked.statusCode, revoked.body).toBe(409);
+      providerStatus = 'pending';
+      expect(providerAccepts).toBe(0);
+
+      const accepted = await accept('list-accept');
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect(accepted.json()).toMatchObject({
+        invitation: { id: invitation.id, status: 'accepted' },
+        membership: { userId: invitee.id, role: 'member', status: 'active' },
+        context: { organization: { id: graph.organization.id } },
+      });
+      expect(accepted.body).not.toContain('private-invitation-token');
+      const replayed = await accept('list-accept');
+      expect(replayed.statusCode, replayed.body).toBe(200);
+      expect(replayed.json()).toEqual(accepted.json());
+      const again = await accept('list-accept-again');
+      expect(again.statusCode, again.body).toBe(409);
+      expect(providerAccepts).toBe(1);
+
+      await app.close();
+    });
+  }, 120_000);
+
+  // Fails if someone drops the lease-owner guard before the provider call.
+  it('answers the second of two identical requests sent at once with the pending operation', async () => {
+    await withApiDatabaseTestFixture(
+      async ({ runtime }) => {
+        const graph = await insertActiveOrganizationGraph(runtime.db);
+        const invitee = await userBuilder({
+          externalAuthId: 'external-twice-invitee',
+          email: 'twice@example.com',
+        }).insert(runtime.db);
+        const invitation = await invitationBuilder({
+          orgId: graph.organization.id,
+          invitedBy: graph.user.id,
+          email: invitee.email,
+          statusChangedAt: NOW,
+        }).insert(runtime.db);
+        const externalOrgId = graph.organization.external_auth_id!;
+        const external: ExternalAuthInvitation = {
+          externalAuthId: invitation.external_auth_id!,
+          externalOrgId,
+          email: invitee.email,
+          role: 'member',
+          status: 'pending',
+          issuedAt: NOW,
+          expiresAt: EXPIRES_AT,
+          inviterExternalUserId: graph.user.external_auth_id,
+          acceptedExternalUserId: null,
+          updatedAt: NOW,
+        };
+        let releaseProvider = () => {};
+        const secondAnswered = new Promise<void>((resolve) => {
+          releaseProvider = resolve;
+        });
+        let providerAccepts = 0;
+        const app = await buildApp({
+          config,
+          database: databaseWithoutClose(runtime),
+          authTenant: {
+            accessTokenVerifier: {
+              verifyAccessToken: () =>
+                Promise.resolve(principal(invitee.external_auth_id)),
+            },
+            externalAuth: createExternalAuthStub({
+              getInvitation: () =>
+                Promise.resolve({
+                  ...external,
+                  acceptanceUrl: 'https://example.test/private-token',
+                }),
+              getUser: () =>
+                Promise.resolve({
+                  externalAuthId: invitee.external_auth_id,
+                  email: invitee.email,
+                  emailVerified: true,
+                  updatedAt: NOW,
+                }),
+              acceptInvitation: async () => {
+                providerAccepts += 1;
+                await secondAnswered;
+                return { ...external, status: 'accepted' };
+              },
+              listMemberships: () =>
+                Promise.resolve([
+                  {
+                    externalAuthId: 'external-twice-membership',
+                    externalOrgId,
+                    externalUserId: invitee.external_auth_id,
+                    role: 'member',
+                    status: 'active',
+                    updatedAt: NOW,
+                  },
+                ]),
+            }),
+            now: () => NOW,
+          },
+        });
+        const accept = async () => {
+          const response = await app.inject({
+            method: 'POST',
+            url: `/v1/invitations/${invitation.id}/accept`,
+            headers: {
+              authorization: 'Bearer test-access-token',
+              'idempotency-key': 'accept-twice',
+            },
+          });
+          // Whichever answers first is the one that does not own the operation.
+          releaseProvider();
+          return response.statusCode;
+        };
+
+        // Holding the organization keeps both past the replay lookup and
+        // before the reservation, where only one of them can own it.
+        const answers = await runtime.db.transaction().execute(async (tx) => {
+          await tx
+            .selectFrom('organizations')
+            .select('id')
+            .where('id', '=', graph.organization.id)
+            .forUpdate()
+            .execute();
+          const both = [accept(), accept()];
+          await expect
+            .poll(
+              async () => {
+                const { rows } = await sql<{ n: number }>`
+                select count(*)::int as n from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'
+              `.execute(runtime.db);
+                return rows[0]?.n;
+              },
+              { timeout: 30_000 },
+            )
+            .toBe(2);
+          return { both };
+        });
+        expect((await Promise.all(answers.both)).sort()).toEqual([200, 202]);
+        expect(providerAccepts).toBe(1);
+        await app.close();
+      },
+      { maxConnections: 6 },
+    );
   }, 120_000);
 
   it('suppresses delivery safely and rejects live-invitation and active-member duplicates before another provider write', async () => {

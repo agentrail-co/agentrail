@@ -252,6 +252,14 @@ describe('auth-tenancy security boundaries', () => {
         }),
         app.inject({
           method: 'POST',
+          url: '/v1/invitations/00000000-0000-4000-8000-000000000001/accept',
+          headers: {
+            authorization: 'Bearer claimed',
+            'idempotency-key': 'claimed-agent-accept-pending-invitation',
+          },
+        }),
+        app.inject({
+          method: 'POST',
           url: '/v1/invitations/00000000-0000-4000-8000-000000000001/decline',
           headers: {
             authorization: 'Bearer claimed',

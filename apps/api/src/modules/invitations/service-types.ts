@@ -129,6 +129,11 @@ export interface InvitationService {
     request: InvitationAcceptanceRequest,
     idempotencyKey: string,
   ): Promise<InvitationAcceptOutcome>;
+  acceptPending(
+    identity: IdentityContext,
+    invitationId: string,
+    idempotencyKey: string,
+  ): Promise<InvitationAcceptOutcome>;
   decline(
     identity: IdentityContext,
     invitationId: string,
