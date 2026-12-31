@@ -1,36 +1,6 @@
-import { NONTERMINAL_AUTH_SYNC_STATUSES } from '@agentrail/contracts';
-import type { Database, DatabaseExecutor } from '@agentrail/db';
-import type { ExpressionBuilder } from 'kysely';
+import type { DatabaseExecutor } from '@agentrail/db';
 
 import type { TimestampIdCursor } from '../../domain/keyset-cursor.js';
-
-/**
- * No acceptance of the invitation is unfinished. The provider may already
- * have accepted it, so it does not expire until recovery reads the outcome.
- */
-function noAcceptanceInProgress(
-  expression: ExpressionBuilder<Database, 'organization_invitations'>,
-) {
-  return expression.not(
-    expression.exists(
-      expression
-        .selectFrom('auth_sync_operations')
-        .select('auth_sync_operations.id')
-        .whereRef(
-          'auth_sync_operations.resource_id',
-          '=',
-          'organization_invitations.id',
-        )
-        .where('auth_sync_operations.resource_type', '=', 'invitation')
-        .where('auth_sync_operations.action', '=', 'invitation_accept')
-        .where(
-          'auth_sync_operations.status',
-          'in',
-          NONTERMINAL_AUTH_SYNC_STATUSES,
-        ),
-    ),
-  );
-}
 
 export function findUser(executor: DatabaseExecutor, userId: string) {
   return executor
@@ -40,13 +10,29 @@ export function findUser(executor: DatabaseExecutor, userId: string) {
     .executeTakeFirst();
 }
 
+/**
+ * Holds a user's row still, whatever its status. Taken before the
+ * organization, as every flow that locks both does, and shared: the foreign
+ * keys that name a user take a key-share lock, which `FOR UPDATE` would block
+ * while the writer holds the organization.
+ */
+export function lockUser(executor: DatabaseExecutor, userId: string) {
+  return executor
+    .selectFrom('users')
+    .select(['id', 'email', 'status'])
+    .where('id', '=', userId)
+    .forShare()
+    .executeTakeFirst();
+}
+
+/** `lockUser`, only while the user is active. */
 export function lockActiveUser(executor: DatabaseExecutor, userId: string) {
   return executor
     .selectFrom('users')
     .select(['id', 'email', 'status'])
     .where('id', '=', userId)
     .where('status', '=', 'active')
-    .forUpdate()
+    .forShare()
     .executeTakeFirst();
 }
 
@@ -63,32 +49,11 @@ export function lockActiveOrganization(
     .executeTakeFirst();
 }
 
-export function lockElapsedInvitations(
-  executor: DatabaseExecutor,
-  input: { orgId: string; now: Date },
-) {
-  return executor
-    .selectFrom('organization_invitations')
-    .select('id')
-    .where('org_id', '=', input.orgId)
-    .where('status', '=', 'pending')
-    .where('expires_at', '<=', input.now)
-    .orderBy('id', 'asc')
-    .forUpdate()
-    .skipLocked()
-    .execute();
-}
-
-/**
- * Expires invitations the caller has already locked. An acceptance reserves
- * its operation under the same row lock, so reading operations in this later
- * statement sees every one that got there first.
- */
-export function expireLockedInvitations(
+export function expireElapsedInvitations(
   executor: DatabaseExecutor,
   input: {
     orgId: string;
-    invitationIds: string[];
+    now: Date;
     lifecycle: {
       status: 'expired';
       status_changed_at: Date;
@@ -101,9 +66,8 @@ export function expireLockedInvitations(
     .updateTable('organization_invitations')
     .set(input.lifecycle)
     .where('org_id', '=', input.orgId)
-    .where('id', 'in', input.invitationIds)
     .where('status', '=', 'pending')
-    .where(noAcceptanceInProgress)
+    .where('expires_at', '<=', input.now)
     .returning(['id'])
     .execute();
 }
@@ -117,7 +81,6 @@ export function findElapsedInvitationCandidates(
     .select(['id', 'org_id as orgId'])
     .where('status', '=', 'pending')
     .where('expires_at', '<=', input.now)
-    .where(noAcceptanceInProgress)
     .orderBy('expires_at', 'asc')
     .orderBy('id', 'asc')
     .limit(input.limit)
@@ -147,7 +110,6 @@ export function lockEligibleInvitationExpiryRows(
     .where('id', 'in', input.invitationIds)
     .where('status', '=', 'pending')
     .where('expires_at', '<=', input.now)
-    .where(noAcceptanceInProgress)
     .orderBy('id', 'asc')
     .forUpdate()
     .skipLocked()
@@ -400,6 +362,32 @@ export function transitionInvitation(
     .set(input.lifecycle)
     .where('id', '=', input.invitationId)
     .where('status', '=', input.from)
+    .returningAll()
+    .executeTakeFirst();
+}
+
+/**
+ * Records an acceptance the provider has confirmed. It accepts only an
+ * unexpired invitation, so one we marked expired before our own save was
+ * accepted first, and the acceptance stands.
+ */
+export function finalizeInvitationAcceptance(
+  executor: DatabaseExecutor,
+  input: {
+    invitationId: string;
+    lifecycle: {
+      status: 'accepted';
+      status_changed_at: Date;
+      status_changed_by: string | null;
+      updated_at: Date;
+    };
+  },
+) {
+  return executor
+    .updateTable('organization_invitations')
+    .set(input.lifecycle)
+    .where('id', '=', input.invitationId)
+    .where('status', 'in', ['pending', 'expired'])
     .returningAll()
     .executeTakeFirst();
 }

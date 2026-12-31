@@ -542,6 +542,12 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
           .where('organization_invitations.email', '=', 'second@example.com')
           .executeTakeFirstOrThrow();
         await directory.acceptInvitation(secondRow.external_auth_id ?? '');
+        // Its time runs out before recovery does its work.
+        await runtime.db
+          .updateTable('organization_invitations')
+          .set({ status: 'expired' })
+          .where('id', '=', secondRow.id)
+          .execute();
         const crashedAt = new Date(Date.now() - 60_000);
         const operation = await runtime.db
           .insertInto('auth_sync_operations')

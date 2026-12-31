@@ -66,14 +66,14 @@ function invitationStatusOf(
 ): ExternalAuthInvitationStatus {
   switch (status) {
     case 'pending':
+    case 'expired':
       // Accepted in the directory, not yet finalized by the service: the
       // directory's answer is accepted, as WorkOS's is.
       if (directoryAcceptedAt !== null) return 'accepted';
+      if (status === 'expired') return 'expired';
       return expiresAt !== null && expiresAt <= now ? 'expired' : 'pending';
     case 'accepted':
       return 'accepted';
-    case 'expired':
-      return 'expired';
     case 'revoked':
     case 'declined':
     case 'failed':

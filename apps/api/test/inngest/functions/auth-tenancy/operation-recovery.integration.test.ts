@@ -1361,7 +1361,7 @@ describe('auth-sync operation recovery', () => {
       expect(persisted).toEqual(
         scenarios.map(({ action }) => ({ action, status: 'pending' })),
       );
-      expect(providerCalls).toBe(3);
+      expect(providerCalls).toBe(4);
     });
   }, 120_000);
 

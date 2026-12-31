@@ -15,11 +15,11 @@ import {
   findUserRecoveryContext,
 } from './recovery-repository.js';
 import {
+  finalizeInvitationAcceptance,
   lockActiveOrganization,
-  lockActiveUser,
   lockInvitation,
   lockMembershipByUser,
-  transitionInvitation,
+  lockUser,
   upsertAcceptedMembership,
 } from '../invitations/repository.js';
 import { buildStatusChange } from '../../domain/lifecycle-fields.js';
@@ -40,14 +40,7 @@ export async function recoverInvitationAcceptance(
     findInvitationRecoveryContext(deps.database, operation.resourceId),
     findUserRecoveryContext(deps.database, userId),
   ]);
-  if (
-    !context ||
-    !context.externalOrgId ||
-    !context.externalAuthId ||
-    context.status !== 'pending' ||
-    !user ||
-    user.status !== 'active'
-  ) {
+  if (!context || !context.externalOrgId || !context.externalAuthId || !user) {
     await deps.fail(renewed, ownerToken, 'RECOVERY_RESOURCE_INCOMPATIBLE');
     return { operationId: operation.id, outcome: 'failed' };
   }
@@ -78,7 +71,7 @@ export async function recoverInvitationAcceptance(
   }
   let externalInvitation = onlyExactMatch;
   // An accepted invitation neither expires nor can be revoked, so this one
-  // was never accepted. Failing the operation lets ours expire too.
+  // was never accepted, whatever we hold it or the person as.
   if (
     externalInvitation.status === 'expired' ||
     externalInvitation.status === 'revoked'
@@ -88,6 +81,10 @@ export async function recoverInvitationAcceptance(
       ownerToken,
       'RECOVERY_INVITATION_NOT_ACCEPTED',
     );
+    return { operationId: operation.id, outcome: 'failed' };
+  }
+  if (context.status !== 'pending' && context.status !== 'expired') {
+    await deps.fail(renewed, ownerToken, 'RECOVERY_RESOURCE_INCOMPATIBLE');
     return { operationId: operation.id, outcome: 'failed' };
   }
   if (externalInvitation.status !== 'accepted') {
@@ -100,6 +97,15 @@ export async function recoverInvitationAcceptance(
           'Recovering an invitation acceptance failed: the invitation is still pending in WorkOS, and an earlier attempt may already have reached WorkOS',
         ),
       };
+    }
+    // Nothing was sent yet, so what we hold now decides whether to send it.
+    if (user.status !== 'active' || context.status !== 'pending') {
+      await deps.failNeverApplied(
+        renewed,
+        ownerToken,
+        'RECOVERY_RESOURCE_INCOMPATIBLE',
+      );
+      return { operationId: operation.id, outcome: 'failed' };
     }
     current = await deps.beginProviderWrite(current, ownerToken, at);
     current = await deps.renewBeforeProviderCall(current, ownerToken);
@@ -145,8 +151,8 @@ export async function recoverInvitationAcceptance(
     };
   }
   await deps.database.transaction().execute(async (tx) => {
-    const activeUser = await lockActiveUser(tx, userId);
-    if (!activeUser) throw new AuthSyncLeaseLostError();
+    // Not required to be active: the provider has already let them in.
+    await lockUser(tx, userId);
     const organization = await lockActiveOrganization(tx, context.orgId);
     if (!organization) throw new AuthSyncLeaseLostError();
     await lockMembershipByUser(tx, { orgId: context.orgId, userId });
@@ -154,12 +160,9 @@ export async function recoverInvitationAcceptance(
       orgId: context.orgId,
       invitationId: context.invitationId,
     });
-    if (!invitation || invitation.status !== 'pending') {
-      throw new AuthSyncLeaseLostError();
-    }
-    const accepted = await transitionInvitation(tx, {
+    if (!invitation) throw new AuthSyncLeaseLostError();
+    const accepted = await finalizeInvitationAcceptance(tx, {
       invitationId: invitation.id,
-      from: 'pending',
       lifecycle: buildStatusChange({
         status: 'accepted',
         changedBy: userId,

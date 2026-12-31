@@ -1,7 +1,10 @@
 import type { InvitationAcceptanceRequest } from '@agentrail/contracts';
 import { DatabaseUnavailableError } from '@agentrail/db';
 
-import type { IdentityContext } from '../../access/access-context-service.js';
+import {
+  INACTIVE_ACCOUNT_REFUSED,
+  type IdentityContext,
+} from '../../access/access-context-service.js';
 import { classifyExternalAuthMutationError } from '../auth-sync-operations/provider-error-policy.js';
 import type { AuthSyncOperation } from '../auth-sync-operations/operation-lifecycle.js';
 import {
@@ -15,6 +18,7 @@ import { normalizeEmail } from '../../domain/normalize-email.js';
 import { CHANGE_IN_PROGRESS_MESSAGE } from '../../errors/conflict-messages.js';
 import { isPostgreSqlError } from '../../errors/database-error.js';
 import {
+  AuthorizationError,
   ConflictError,
   recordNotFound,
   TerminalThirdPartyError,
@@ -23,6 +27,7 @@ import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import type { ExternalAuthInvitation } from '../../ports/external-auth.js';
 import { requireConfirmedInvitationAcceptance } from './external-invitation-validation.js';
 import {
+  finalizeInvitationAcceptance,
   findAcceptanceContext,
   findInvitationByExternalAuthId,
   findInvitationByIdAndEmail,
@@ -34,7 +39,7 @@ import {
   lockActiveUser,
   lockInvitation,
   lockMembershipByUser,
-  transitionInvitation,
+  lockUser,
   upsertAcceptedMembership,
 } from './repository.js';
 import {
@@ -305,7 +310,8 @@ async function acceptResolvedInvitation(
       // Only before the provider is asked: once it has accepted, refusing
       // would leave them a member there and not here.
       const actor = await lockActiveUser(tx, identity.userId);
-      if (!actor || actor.email !== localInvitation.email) {
+      if (!actor) throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
+      if (actor.email !== localInvitation.email) {
         throw new InvitationAccountMismatchError();
       }
       const organization = await lockActiveOrganization(
@@ -420,17 +426,23 @@ async function acceptResolvedInvitation(
     try {
       finalized = await database.transaction().execute(async (tx) => {
         const acceptedAt = now();
+        await lockUser(tx, identity.userId);
         await lockActiveOrganization(tx, reserved.row.org_id);
-        const invitation = await transitionInvitation(tx, {
+        const previous = await lockInvitation(tx, {
+          orgId: reserved.row.org_id,
           invitationId: reserved.row.id,
-          from: 'pending',
+        });
+        const invitation = await finalizeInvitationAcceptance(tx, {
+          invitationId: reserved.row.id,
           lifecycle: buildStatusChange({
             status: 'accepted',
             changedBy: identity.userId,
             now: acceptedAt,
           }),
         });
-        if (!invitation) throw new ConflictError(INVITATION_CHANGED_MESSAGE);
+        if (!previous || !invitation) {
+          throw new ConflictError(INVITATION_CHANGED_MESSAGE);
+        }
         const membership = await upsertAcceptedMembership(tx, {
           externalAuthId: externalMembership.externalAuthId,
           orgId: invitation.org_id,
@@ -455,7 +467,10 @@ async function acceptResolvedInvitation(
           action: INVITATION_ACCEPTED,
           resourceType: INVITATION_RESOURCE,
           resourceId: invitation.id,
-          metadata: { previousStatus: 'pending', nextStatus: 'accepted' },
+          metadata: {
+            previousStatus: previous.status,
+            nextStatus: 'accepted',
+          },
           correlationId: operation.id,
         });
         await audits.append(tx, {

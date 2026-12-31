@@ -453,8 +453,9 @@ export function findMembershipByExternalAuthId(
  * The invitation of this person to this organization that the directory has
  * accepted and the invitation service has not yet finalized: between the
  * two, this is the membership the directory reports, as WorkOS reports the
- * membership its acceptance created. Only an accepted invitation projects
- * one; a pending or expired invitation never does.
+ * membership its acceptance created. Only an invitation the directory
+ * accepted projects one, also when it is marked expired before it is
+ * finalized.
  */
 export function findInvitationAcceptedInDirectory(
   executor: DatabaseExecutor,
@@ -471,7 +472,7 @@ export function findInvitationAcceptedInDirectory(
     .select(['organization_invitations.role'])
     .where('organizations.external_auth_id', '=', input.externalOrgId)
     .where('users.external_auth_id', '=', input.externalUserId)
-    .where('organization_invitations.status', '=', 'pending')
+    .where('organization_invitations.status', 'in', ['pending', 'expired'])
     .where('organization_invitations.directory_accepted_at', 'is not', null)
     .orderBy('organization_invitations.directory_accepted_at', 'desc')
     .executeTakeFirst();

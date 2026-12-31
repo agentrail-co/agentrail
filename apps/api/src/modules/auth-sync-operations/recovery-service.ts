@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { DatabaseRuntime } from '@agentrail/db';
+import type { DatabaseExecutor, DatabaseRuntime } from '@agentrail/db';
 
 import { auditWriter, type AuditWriter } from '../../audit/audit-writer.js';
 import {
@@ -220,13 +220,27 @@ export function createAuthSyncOperationRecoveryService(input: {
         `Recovering a WorkOS change failed: it cannot go ahead (${errorCode}), and an earlier attempt may already have reached WorkOS`,
       );
     }
-    await failNeverApplied(operation, ownerToken, errorCode);
+    await recordFailure(operation, ownerToken, errorCode, (tx) =>
+      lockAndValidateFinalizationResource(tx, operation),
+    );
   }
 
-  async function failNeverApplied(
+  // The provider's own state is the evidence, so ours is not consulted.
+  function failNeverApplied(
     operation: AuthSyncOperation,
     ownerToken: string,
     errorCode: string,
+  ): Promise<void> {
+    return recordFailure(operation, ownerToken, errorCode, () =>
+      Promise.resolve(true),
+    );
+  }
+
+  async function recordFailure(
+    operation: AuthSyncOperation,
+    ownerToken: string,
+    errorCode: string,
+    mayFail: (tx: DatabaseExecutor) => Promise<boolean>,
   ): Promise<void> {
     if (operation.status === 'failed' || operation.status === 'succeeded') {
       throw new AuthSyncLeaseLostError();
@@ -234,7 +248,7 @@ export function createAuthSyncOperationRecoveryService(input: {
     const expectedStatus = operation.status;
     const at = now();
     await input.database.transaction().execute(async (tx) => {
-      if (!(await lockAndValidateFinalizationResource(tx, operation))) {
+      if (!(await mayFail(tx))) {
         throw new AuthSyncLeaseLostError();
       }
       await operations.markFailedAfterRecovery(tx, {
