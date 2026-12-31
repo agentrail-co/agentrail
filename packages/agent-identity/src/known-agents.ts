@@ -238,9 +238,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * API seen in live traffic 2026-12-11 as `Cursor-GrokBot-HTTP/1.0`; its browser
    * signs as `cursorusercontent.com` (below). Amazon's Nova Act appends
    * ` Agent-NovaAct/<version>` to the browser it launches (aws/nova-act
-   * playwright.py). Muse's personal agent sends `Muse-PersonalAgent/<version>`
-   * (seen in live traffic); its cloud browser signs with keys at `muse.ai`
-   * (below). A token `isbot` would read as a crawler's: the list wins.
+   * playwright.py). Muse's personal agent sends `Muse-PersonalAgent/0.3`
+   * (seen in live traffic 2026-12-30); its cloud browser signs with keys at
+   * `muse.ai` (below). A token `isbot` would read as a crawler's: the list wins.
    */
   entry('Manus', 'harness', 'Manus', { userAgent: ['Manus-User/'] }),
   entry('Grok Bot', 'harness', 'Anysphere', {
@@ -604,8 +604,8 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * TwitterBot)`); Slack's, https://api.slack.com/robots:
    * `Slackbot-LinkExpanding 1.0`, which "responds to links that Slack users
    * post", and `Slack-ImgProxy 0.19`, which fetches the images posted; and
-   * Grok Bot's link-preview fetcher, `GrokBot-LinkPreview/<version>`, seen in
-   * live traffic.
+   * Grok Bot's link-preview fetcher, `GrokBot-LinkPreview/1.0`, seen in
+   * live traffic 2026-12-30.
    */
   entry('LinkedInBot', 'crawler', 'LinkedIn', { userAgent: ['LinkedInBot'] }),
   entry('Twitterbot', 'crawler', 'X', { userAgent: ['Twitterbot/'] }),

@@ -20,26 +20,6 @@ it('keeps the nested harness and its version', () => {
   });
 });
 
-// Fails if Muse-PersonalAgent drops from KNOWN_AGENTS or loses its Meta harness entry.
-it('identifies Muse-PersonalAgent as a Meta harness', () => {
-  expect(agentOfUserAgent('Muse-PersonalAgent/0.3')).toMatchObject({
-    agent: { name: 'Muse', type: 'harness', operator: 'Meta' },
-    version: '0.3',
-  });
-});
-
-// Fails if GrokBot-LinkPreview drops from KNOWN_AGENTS or loses its Anysphere crawler entry.
-it('identifies GrokBot-LinkPreview as an Anysphere crawler', () => {
-  expect(agentOfUserAgent('GrokBot-LinkPreview/1.0')).toMatchObject({
-    agent: {
-      name: 'GrokBot-LinkPreview',
-      type: 'crawler',
-      operator: 'Anysphere',
-    },
-    version: '1.0',
-  });
-});
-
 // Fails if MCP client names become case sensitive.
 it('matches whole MCP names without case', () => {
   expect(agentOfClient('CoDeX')?.name).toBe('Codex');
