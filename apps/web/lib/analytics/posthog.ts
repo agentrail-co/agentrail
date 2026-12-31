@@ -34,12 +34,17 @@ const SECRET_PARAMETERS = [
   'invitation_token',
 ];
 
-/** Masks them in one address, for the requests a session replay lists. */
-function maskSecretParameters(address: string): string {
-  return address.replace(
-    new RegExp(`([?&](?:${SECRET_PARAMETERS.join('|')})=)[^&#]*`, 'g'),
-    '$1<masked>',
-  );
+/**
+ * Masks them in one address, for the requests a session replay lists. The API
+ * takes `request`, an app's sign-in request, in its path.
+ */
+function maskSecrets(address: string): string {
+  return address
+    .replace(
+      new RegExp(`([?&](?:${SECRET_PARAMETERS.join('|')})=)[^&#]*`, 'g'),
+      '$1<masked>',
+    )
+    .replace(/(\/connect\/requests\/)[^/?#]+/, '$1<masked>');
 }
 
 export function posthogInitOptions(): Partial<PostHogConfig> {
@@ -56,7 +61,7 @@ export function posthogInitOptions(): Partial<PostHogConfig> {
       // The requests a replay lists are not covered by the setting above.
       maskCapturedNetworkRequestFn: (request) => ({
         ...request,
-        ...(request.name ? { name: maskSecretParameters(request.name) } : {}),
+        ...(request.name ? { name: maskSecrets(request.name) } : {}),
       }),
       // A mask function of ours turns PostHog's own scrubbing of bodies off.
       recordBody: false,

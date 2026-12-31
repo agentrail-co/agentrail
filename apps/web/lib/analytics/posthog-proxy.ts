@@ -8,14 +8,14 @@ import {
 /**
  * All that PostHog is sent of a request's headers. The browser adds this
  * app's cookies to every `/relay` call, the session among them, so a header
- * is named here before it leaves.
+ * is named here before it leaves. `referer` is not: it is the page's whole
+ * address, with what `posthogInitOptions` masks in the event itself.
  */
 const FORWARDED_HEADERS = [
   'accept',
   'accept-language',
   'content-type',
   'origin',
-  'referer',
   'user-agent',
 ];
 
@@ -28,6 +28,8 @@ const DROPPED_RESPONSE_HEADERS = [
   'transfer-encoding',
 ];
 
+const UPSTREAM_TIMEOUT_MS = 30_000;
+
 /** Passes one `/relay/*` request on to PostHog, when analytics is on. */
 export async function proxyAnalyticsRequest(
   request: Request,
@@ -36,9 +38,12 @@ export async function proxyAnalyticsRequest(
 
   const incoming = new URL(request.url);
   const path = incoming.pathname.slice(POSTHOG_PROXY_PATH.length);
-  const host = /^\/(?:static|array)\//.test(path)
-    ? POSTHOG_ASSETS_HOST
-    : POSTHOG_API_HOST;
+  // Set on a URL and never joined as text, so no path can change the host.
+  const target = new URL(
+    /^\/(?:static|array)\//.test(path) ? POSTHOG_ASSETS_HOST : POSTHOG_API_HOST,
+  );
+  target.pathname = path;
+  target.search = incoming.search;
 
   const headers = new Headers();
   for (const name of FORWARDED_HEADERS) {
@@ -51,20 +56,28 @@ export async function proxyAnalyticsRequest(
 
   let upstream: Response;
   try {
-    // Not tied to `request.signal`: a closing tab sends its last events and
-    // goes, and they still have to arrive.
-    upstream = await fetch(`${host}${path}${incoming.search}`, {
+    const init: RequestInit & { duplex: 'half' } = {
       method: request.method,
       headers,
-      ...(request.method === 'POST'
-        ? { body: await request.arrayBuffer() }
-        : {}),
+      // Streamed, so a large body is never held in memory.
+      body: request.body,
+      duplex: 'half',
       cache: 'no-store',
       redirect: 'manual',
-    });
+      // Not `request.signal`: a closing tab sends its last events and goes,
+      // and they still have to arrive.
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    };
+    upstream = await fetch(target, init);
   } catch (error) {
-    // What `fetch` throws when it cannot reach PostHog; the browser retries.
-    if (!(error instanceof TypeError)) throw error;
+    // A tab that closed halfway through its upload; nobody reads this answer.
+    if (request.signal.aborted) return new Response(null, { status: 499 });
+    // `fetch` could not reach PostHog, or gave up on it. The browser retries.
+    const unreachable =
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === 'TimeoutError');
+    if (!unreachable) throw error;
+    console.warn('[analytics] PostHog did not answer', error);
     return new Response('Analytics is unreachable', { status: 502 });
   }
 

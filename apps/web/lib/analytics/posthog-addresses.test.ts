@@ -29,19 +29,29 @@ it('masks what a vendor put on the address and keeps the campaign', () => {
   expect(sent).not.toContain('secret-');
 });
 
-// Fails if someone drops the mask function: a replay lists the page's own
-// load and every request, which PostHog's address masking does not cover.
-it('masks them in the requests a replay lists', () => {
+// Fails if someone drops the mask function, or its case for the API's path: a
+// replay lists the page's own load and every request, which PostHog's address
+// masking does not cover.
+it.each([
+  [
+    `${CALLBACK}#top`,
+    '/integrations/callback/github?code=<masked>&state=<masked>&installation_id=<masked>&utm_source=newsletter#top',
+  ],
+  [
+    '/api/v1/connect/requests/secret-request/approve',
+    '/api/v1/connect/requests/<masked>/approve',
+  ],
+])('masks them in the requests a replay lists: %s', (address, masked) => {
   const mask =
     posthogInitOptions().session_recording?.maskCapturedNetworkRequestFn;
   const request = {
-    name: `https://app.example.com${CALLBACK}#top`,
+    name: `https://app.example.com${address}`,
     entryType: 'navigation',
     duration: 1,
     startTime: 0,
   };
   expect(mask?.(request as Parameters<typeof mask>[0])).toEqual({
     ...request,
-    name: 'https://app.example.com/integrations/callback/github?code=<masked>&state=<masked>&installation_id=<masked>&utm_source=newsletter#top',
+    name: `https://app.example.com${masked}`,
   });
 });
