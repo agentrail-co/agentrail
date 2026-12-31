@@ -90,7 +90,13 @@ const button = (label: string) =>
   [...container.querySelectorAll('button')].find(
     (element) => element.textContent === label,
   );
+// The row itself, not its button: that stops saying Accept once pressed.
+const rowGone = () =>
+  vi.waitFor(() =>
+    expect(container.textContent).not.toContain(organization.name),
+  );
 async function press(label: string) {
+  await vi.waitFor(() => expect(button(label)).toBeDefined());
   await act(async () => {
     button(label)?.click();
     await Promise.resolve();
@@ -166,7 +172,7 @@ it('shows why a revoked invitation was refused and drops its row', async () => {
     return Promise.reject(new ApiError(409, 'CONFLICT', reason));
   };
   await press(copy.acceptAction);
-  await vi.waitFor(() => expect(button(copy.acceptAction)).toBeUndefined());
+  await rowGone();
   expect(container.textContent).toContain(reason);
   expect(container.textContent).toContain(copy.personalEmpty);
   expect(switchTo).not.toHaveBeenCalled();
@@ -191,7 +197,7 @@ it('can still confirm an acceptance whose answer was lost', async () => {
     return Promise.reject(new ApiError(0, 'NETWORK', 'No connection.'));
   };
   await press(copy.acceptAction);
-  await vi.waitFor(() => expect(button(copy.acceptAction)).toBeUndefined());
+  await rowGone();
   accept = () => Promise.resolve(acceptance);
   await press(commandCopy.check);
   await vi.waitFor(() => expect(switchTo).toHaveBeenCalledTimes(1));
