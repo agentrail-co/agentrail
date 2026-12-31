@@ -2,6 +2,9 @@ import type { DatabaseExecutor } from '@agentrail/db';
 
 import type { TimestampIdCursor } from '../../domain/keyset-cursor.js';
 
+/** Support revoked every copy of an invitation whose sending was unclear. */
+export const SUPPORT_INVITATION_REVOKED_ALL = 'SUPPORT_INVITATION_REVOKED_ALL';
+
 export function findUser(executor: DatabaseExecutor, userId: string) {
   return executor
     .selectFrom('users')
@@ -394,17 +397,16 @@ export function transitionInvitation(
 }
 
 /**
- * A later invitation of the same person to the same organization. It is the
- * Admin's newer decision, revoked or not, so an older acceptance yields to
- * it. One that failed was never sent and decides nothing.
+ * The invitations sent to the same person for the same organization after
+ * this one, for `laterInvitationsDecide`.
  */
-export function findLaterInvitation(
+export async function listLaterInvitations(
   executor: DatabaseExecutor,
   input: { orgId: string; invitationId: string },
 ) {
   // Compared in PostgreSQL: a `Date` drops the microseconds it stores, and
   // the invitation would be later than itself.
-  return executor
+  const rows = await executor
     .selectFrom('organization_invitations as later')
     .innerJoin('organization_invitations as invitation', (join) =>
       join
@@ -412,12 +414,31 @@ export function findLaterInvitation(
         .onRef('invitation.email', '=', 'later.email')
         .onRef('invitation.created_at', '<', 'later.created_at'),
     )
-    .select(['later.id', 'later.status'])
+    .select((expression) => [
+      'later.status',
+      'later.role',
+      expression
+        .exists(
+          expression
+            .selectFrom('auth_sync_operations')
+            .select('auth_sync_operations.id')
+            .whereRef('auth_sync_operations.resource_id', '=', 'later.id')
+            .where('auth_sync_operations.resource_type', '=', 'invitation')
+            .where(
+              'auth_sync_operations.last_error_code',
+              '=',
+              SUPPORT_INVITATION_REVOKED_ALL,
+            ),
+        )
+        .as('revokedBySupport'),
+    ])
     .where('invitation.org_id', '=', input.orgId)
     .where('invitation.id', '=', input.invitationId)
-    .where('later.status', '!=', 'failed')
-    .orderBy('later.created_at', 'desc')
-    .executeTakeFirst();
+    .execute();
+  return rows.map((row) => ({
+    ...row,
+    revokedBySupport: Boolean(row.revokedBySupport),
+  }));
 }
 
 /**

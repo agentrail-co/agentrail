@@ -491,8 +491,7 @@ export function findInvitationAcceptedInDirectory(
               'later.created_at',
               '>',
               'organization_invitations.created_at',
-            )
-            .where('later.status', '!=', 'failed'),
+            ),
         ),
       ),
     )

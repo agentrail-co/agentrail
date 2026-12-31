@@ -1,3 +1,5 @@
+import type { DatabaseExecutor } from '@agentrail/db';
+
 import { AuthSyncLeaseLostError } from './operation-lifecycle.js';
 import type { AuthSyncOperation } from './operation-lifecycle.js';
 import { classifyExternalAuthMutationError } from './provider-error-policy.js';
@@ -17,7 +19,7 @@ import {
 } from './recovery-repository.js';
 import {
   finalizeInvitationAcceptance,
-  findLaterInvitation,
+  listLaterInvitations,
   findMembershipByUser,
   lockActiveOrganization,
   lockInvitation,
@@ -28,7 +30,10 @@ import {
 import { buildStatusChange } from '../../domain/lifecycle-fields.js';
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import type { ExternalAuthMembership } from '../../ports/external-auth.js';
-import { membershipDecidedSince } from '../invitations/membership-decision.js';
+import {
+  laterInvitationsDecide,
+  membershipDecidedSince,
+} from '../invitations/newer-decisions.js';
 
 function refusesForGood(error: ExternalAuthAdapterError): boolean {
   return (
@@ -123,9 +128,27 @@ export async function recoverInvitationAcceptance(
     }
     current = await deps.beginProviderWrite(current, ownerToken, at);
     current = await deps.renewBeforeProviderCall(current, ownerToken);
-    externalInvitation = await deps.externalAuth.acceptInvitation(
-      context.externalAuthId,
-    );
+    try {
+      externalInvitation = await deps.externalAuth.acceptInvitation(
+        context.externalAuthId,
+      );
+    } catch (error) {
+      if (
+        !(error instanceof ExternalAuthAdapterError) ||
+        error.kind !== 'contract_mismatch'
+      ) {
+        throw error;
+      }
+      await deps.reschedule(current, ownerToken, DEFAULT_RETRY_MS);
+      return {
+        operationId: operation.id,
+        outcome: 'operator_required',
+        error: new RecoveryNeedsOperatorError(
+          'Recovering an invitation acceptance failed: WorkOS may have accepted it, but its answer could not be read',
+          { cause: error },
+        ),
+      };
+    }
   }
   if (
     externalInvitation.status !== 'accepted' ||
@@ -141,15 +164,14 @@ export async function recoverInvitationAcceptance(
     };
   }
   current = await deps.renewBeforeProviderCall(current, ownerToken);
-  const later = await findLaterInvitation(deps.database, {
-    orgId: context.orgId,
-    invitationId: context.invitationId,
-  });
-  // Whether it is sent decides whether it replaces this one.
-  if (later?.status === 'issuing') {
-    await deps.reschedule(current, ownerToken, DEFAULT_RETRY_MS);
-    return { operationId: operation.id, outcome: 'rescheduled' };
-  }
+  const laterDecide = async (executor: DatabaseExecutor) =>
+    laterInvitationsDecide(
+      await listLaterInvitations(executor, {
+        orgId: context.orgId,
+        invitationId: context.invitationId,
+      }),
+      role,
+    );
   // A membership changed since the acceptance began needs no evidence of the
   // provider's: it is not replaced.
   const decidedSince = membershipDecidedSince(
@@ -157,7 +179,7 @@ export async function recoverInvitationAcceptance(
     operation,
   );
   let externalMembership: ExternalAuthMembership | undefined;
-  if (!later && !decidedSince) {
+  if (!decidedSince && (await laterDecide(deps.database)) === 'none') {
     let memberships: ExternalAuthMembership[];
     try {
       memberships = await deps.externalAuth.listMemberships({
@@ -218,17 +240,12 @@ export async function recoverInvitationAcceptance(
       invitationId: context.invitationId,
     });
     if (!invitation) throw new AuthSyncLeaseLostError();
-    // Invited again, removed, or left since: the older acceptance yields.
-    if (
-      (decided && membership.status !== 'active') ||
-      (await findLaterInvitation(tx, {
-        orgId: context.orgId,
-        invitationId: invitation.id,
-      }))
-    ) {
-      return 'replaced' as const;
-    }
-    if (!decided && !externalMembership) throw new AuthSyncLeaseLostError();
+    // Removed, or left since: the older acceptance yields.
+    if (decided && membership.status !== 'active') return 'replaced' as const;
+    const later = await laterDecide(tx);
+    if (later !== 'none') return later;
+    // What decided it when this began no longer does: read it all again.
+    if (!decided && !externalMembership) return 'wait' as const;
     const accepted = await finalizeInvitationAcceptance(tx, {
       invitationId: invitation.id,
       lifecycle: buildStatusChange({
@@ -271,6 +288,20 @@ export async function recoverInvitationAcceptance(
     });
     return 'joined' as const;
   });
+  if (settled === 'wait') {
+    await deps.reschedule(current, ownerToken, DEFAULT_RETRY_MS);
+    return { operationId: operation.id, outcome: 'rescheduled' };
+  }
+  if (settled === 'operator') {
+    await deps.reschedule(current, ownerToken, DEFAULT_RETRY_MS);
+    return {
+      operationId: operation.id,
+      outcome: 'operator_required',
+      error: new RecoveryNeedsOperatorError(
+        'Recovering an invitation acceptance failed: the person was invited again with another role, and that invitation was refused',
+      ),
+    };
+  }
   if (settled === 'replaced') {
     await deps.failSettled(current, ownerToken, 'RECOVERY_ACCEPTANCE_REPLACED');
     return { operationId: operation.id, outcome: 'failed' };

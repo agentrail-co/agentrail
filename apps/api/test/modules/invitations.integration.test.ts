@@ -606,6 +606,11 @@ describe('organization invitations', () => {
         person: 'active' | 'disabled';
         sent: boolean;
         membershipRead?: ExternalAuthAdapterError;
+        whileReading?: (invitation: {
+          org_id: string;
+          email: string;
+          invited_by: string;
+        }) => Promise<unknown>;
       },
     ) {
       const graph = await insertActiveOrganizationGraph(runtime.db);
@@ -678,19 +683,20 @@ describe('organization invitations', () => {
               acceptedExternalUserId: invitee.external_auth_id,
               updatedAt: NOW,
             }),
-          listMemberships: () =>
-            input.membershipRead
-              ? Promise.reject(input.membershipRead)
-              : Promise.resolve([
-                  {
-                    externalAuthId: 'external-late-membership',
-                    externalOrgId,
-                    externalUserId: invitee.external_auth_id,
-                    role: 'member',
-                    status: 'active',
-                    updatedAt: NOW,
-                  },
-                ]),
+          listMemberships: async () => {
+            await input.whileReading?.(invitation);
+            if (input.membershipRead) throw input.membershipRead;
+            return [
+              {
+                externalAuthId: 'external-late-membership',
+                externalOrgId,
+                externalUserId: invitee.external_auth_id,
+                role: 'member',
+                status: 'active',
+                updatedAt: NOW,
+              },
+            ];
+          },
         }),
       });
       return {
@@ -752,6 +758,95 @@ describe('organization invitations', () => {
       },
       120_000,
     );
+
+    const reinvite = (
+      runtime: DatabaseRuntime,
+      invitation: { org_id: string; email: string; invited_by: string },
+      status: 'issuing' | 'failed',
+    ) =>
+      runtime.db
+        .insertInto('organization_invitations')
+        .values({
+          org_id: invitation.org_id,
+          email: invitation.email,
+          invited_by: invitation.invited_by,
+          role: 'member',
+          status,
+          external_auth_id: null,
+          expires_at: null,
+          created_at: new Date(Date.now() + 1_000),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+
+    // Fails if someone counts an invitation that was never sent as a decision,
+    // or forgets that support also marks one it revoked as failed.
+    it.each([
+      ['was refused', false, 'succeeded'],
+      ['was revoked by support', true, 'failed'],
+    ] as const)(
+      'reads why a later invitation failed: it %s',
+      async (_why, bySupport, outcome) => {
+        await withApiDatabaseTestFixture(async ({ runtime }) => {
+          const { invitation, graph, recover } = await unfinishedAcceptance(
+            runtime,
+            { provider: 'accepted', person: 'active', sent: true },
+          );
+          await runtime.db
+            .updateTable('organization_invitations')
+            .set({ status: 'expired' })
+            .where('id', '=', invitation.id)
+            .execute();
+          const later = await reinvite(runtime, invitation, 'failed');
+          await runtime.db
+            .insertInto('auth_sync_operations')
+            .values({
+              org_id: invitation.org_id,
+              action: 'invitation_issue',
+              resource_type: 'invitation',
+              resource_id: later.id,
+              initiator_type: 'user',
+              initiator_user_id: graph.user.id,
+              initiator_ref: null,
+              authority_user_id: graph.user.id,
+              idempotency_key: 'later-issue',
+              request_hash: Buffer.alloc(32, 9),
+              status: 'failed',
+              attempt_count: 1,
+              last_error_code: bySupport
+                ? 'SUPPORT_INVITATION_REVOKED_ALL'
+                : 'EXTERNAL_AUTH_INVALID_REQUEST',
+            })
+            .execute();
+          expect(await recover()).toMatchObject({ outcome });
+        });
+      },
+      120_000,
+    );
+
+    // Fails if someone closes the acceptance when an invitation starts being
+    // sent during the provider's read: if that one fails, nobody joins.
+    it('waits for an invitation that starts being sent while it reads the provider', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { recover, operationStatus, invitation } =
+          await unfinishedAcceptance(runtime, {
+            provider: 'accepted',
+            person: 'active',
+            sent: true,
+            whileReading: async (old) => {
+              await runtime.db
+                .updateTable('organization_invitations')
+                .set({ status: 'expired' })
+                .where('email', '=', old.email)
+                .execute();
+              await reinvite(runtime, old, 'issuing');
+            },
+          });
+        expect(invitation.status).toBe('pending');
+        expect(await recover()).toMatchObject({ outcome: 'rescheduled' });
+        expect(await operationStatus()).toBe('outcome_unknown');
+      });
+    }, 120_000);
 
     // Fails if someone lets a refused read after the provider accepted fail the
     // operation: nothing would make the person a member any more.
@@ -948,6 +1043,7 @@ describe('organization invitations', () => {
     async function acceptingApp(
       runtime: DatabaseRuntime,
       whileProviderAccepts: () => Promise<unknown> = () => Promise.resolve(),
+      membershipRead?: ExternalAuthAdapterError,
     ) {
       const graph = await insertActiveOrganizationGraph(runtime.db);
       const invitee = await userBuilder({
@@ -1001,16 +1097,18 @@ describe('organization invitations', () => {
               return { ...external, status: 'accepted' };
             },
             listMemberships: () =>
-              Promise.resolve([
-                {
-                  externalAuthId: 'external-racing-membership',
-                  externalOrgId,
-                  externalUserId: invitee.external_auth_id,
-                  role: 'member',
-                  status: 'active',
-                  updatedAt: NOW,
-                },
-              ]),
+              membershipRead
+                ? Promise.reject(membershipRead)
+                : Promise.resolve([
+                    {
+                      externalAuthId: 'external-racing-membership',
+                      externalOrgId,
+                      externalUserId: invitee.external_auth_id,
+                      role: 'member',
+                      status: 'active',
+                      updatedAt: NOW,
+                    },
+                  ]),
           }),
           now: () => NOW,
         },
@@ -1143,6 +1241,47 @@ describe('organization invitations', () => {
             .where('user_id', '=', invitee.id)
             .execute(),
         ).toEqual([]);
+        await app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone saves over a membership that changed during the call:
+    // a person removed meanwhile would be back.
+    it('leaves a membership changed during the provider call as it is', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const racing = await acceptingApp(runtime, () =>
+          membershipBuilder({
+            orgId: racing.graph.organization.id,
+            userId: racing.invitee.id,
+            role: 'member',
+            status: 'inactive',
+          }).insert(runtime.db),
+        );
+        const yielded = await racing.accept();
+        expect(yielded.statusCode, yielded.body).toBe(409);
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select('status')
+            .where('user_id', '=', racing.invitee.id)
+            .execute(),
+        ).toEqual([{ status: 'inactive' }]);
+        await racing.app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone tells a person the provider has already let in that
+    // they have not joined, and closes the operation that would finish it.
+    it('stays pending when the provider accepted but its membership cannot be read', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept } = await acceptingApp(
+          runtime,
+          undefined,
+          new ExternalAuthAdapterError('authentication_or_configuration'),
+        );
+        const pending = await accept();
+        expect(pending.statusCode, pending.body).toBe(202);
+        expect(pending.json()).toMatchObject({ status: 'in_progress' });
         await app.close();
       });
     }, 120_000);

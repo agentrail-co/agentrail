@@ -31,11 +31,11 @@ import {
   findAcceptanceContext,
   findInvitationByExternalAuthId,
   findInvitationByIdAndEmail,
-  findLaterInvitation,
   findMemberResponse,
   findMembershipByUser,
   findUser,
   listAcceptanceWorkspaces,
+  listLaterInvitations,
   lockActiveOrganization,
   lockActiveUser,
   lockInvitation,
@@ -43,7 +43,10 @@ import {
   lockUser,
   upsertAcceptedMembership,
 } from './repository.js';
-import { membershipDecidedSince } from './membership-decision.js';
+import {
+  laterInvitationsDecide,
+  membershipDecidedSince,
+} from './newer-decisions.js';
 import {
   hashInvitationRequest,
   INVITATION_RESOURCE,
@@ -300,7 +303,10 @@ async function acceptResolvedInvitation(
     try {
       return await work();
     } catch (error) {
-      if (isPostgreSqlError(error) && error.code === '55P03') {
+      if (
+        isPostgreSqlError(error) &&
+        (error.code === '55P03' || error.code === '40P01')
+      ) {
         throw new DatabaseUnavailableError(CHANGE_IN_PROGRESS_MESSAGE);
       }
       throw error;
@@ -387,6 +393,7 @@ async function acceptResolvedInvitation(
     };
   }
   let operation = await markStarted(reserved.operation, owner.token);
+  let providerAccepted = false;
   try {
     operation = await renew(operation, owner.token);
     const accepted = await externalAuth.acceptInvitation(
@@ -406,6 +413,7 @@ async function acceptResolvedInvitation(
       email: reserved.row.email,
       role: reserved.row.role,
     });
+    providerAccepted = true;
     operation = await renew(operation, owner.token);
     const memberships = await externalAuth.listMemberships({
       externalOrgId,
@@ -441,10 +449,13 @@ async function acceptResolvedInvitation(
         const decided = membershipDecidedSince(current, operation);
         if (
           (decided && current.status !== 'active') ||
-          (await findLaterInvitation(tx, {
-            orgId: reserved.row.org_id,
-            invitationId: reserved.row.id,
-          }))
+          laterInvitationsDecide(
+            await listLaterInvitations(tx, {
+              orgId: reserved.row.org_id,
+              invitationId: reserved.row.id,
+            }),
+            reserved.row.role,
+          ) !== 'none'
         ) {
           throw new ConflictError(INVITATION_CHANGED_MESSAGE);
         }
@@ -545,6 +556,13 @@ async function acceptResolvedInvitation(
     const disposition = classifyExternalAuthMutationError(error, {
       retryAfterMs: 60_000,
     });
+    if (disposition.type === 'terminal' && providerAccepted) {
+      // They have joined at the provider, so recovery finishes it here.
+      return {
+        kind: 'pending',
+        operation: pendingInvitationOperation(operation),
+      };
+    }
     if (disposition.type === 'terminal') {
       await operations.markFailed(database, {
         operationId: operation.id,
