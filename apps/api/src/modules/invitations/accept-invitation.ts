@@ -1,7 +1,10 @@
 import type { InvitationAcceptanceRequest } from '@agentrail/contracts';
 import { DatabaseUnavailableError } from '@agentrail/db';
 
-import type { IdentityContext } from '../../access/access-context-service.js';
+import {
+  INACTIVE_ACCOUNT_REFUSED,
+  type IdentityContext,
+} from '../../access/access-context-service.js';
 import { classifyExternalAuthMutationError } from '../auth-sync-operations/provider-error-policy.js';
 import type { AuthSyncOperation } from '../auth-sync-operations/operation-lifecycle.js';
 import {
@@ -15,6 +18,7 @@ import { normalizeEmail } from '../../domain/normalize-email.js';
 import { CHANGE_IN_PROGRESS_MESSAGE } from '../../errors/conflict-messages.js';
 import { isPostgreSqlError } from '../../errors/database-error.js';
 import {
+  AuthorizationError,
   ConflictError,
   recordNotFound,
   TerminalThirdPartyError,
@@ -23,6 +27,7 @@ import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import type { ExternalAuthInvitation } from '../../ports/external-auth.js';
 import { requireConfirmedInvitationAcceptance } from './external-invitation-validation.js';
 import {
+  finalizeInvitationAcceptance,
   findAcceptanceContext,
   findInvitationByExternalAuthId,
   findInvitationByIdAndEmail,
@@ -30,12 +35,18 @@ import {
   findMembershipByUser,
   findUser,
   listAcceptanceWorkspaces,
+  listLaterInvitations,
   lockActiveOrganization,
+  lockActiveUser,
   lockInvitation,
   lockMembershipByUser,
-  transitionInvitation,
+  lockUser,
   upsertAcceptedMembership,
 } from './repository.js';
+import {
+  laterInvitationsDecide,
+  membershipDecidedSince,
+} from './newer-decisions.js';
 import {
   hashInvitationRequest,
   INVITATION_RESOURCE,
@@ -292,7 +303,10 @@ async function acceptResolvedInvitation(
     try {
       return await work();
     } catch (error) {
-      if (isPostgreSqlError(error) && error.code === '55P03') {
+      if (
+        isPostgreSqlError(error) &&
+        (error.code === '55P03' || error.code === '40P01')
+      ) {
         throw new DatabaseUnavailableError(CHANGE_IN_PROGRESS_MESSAGE);
       }
       throw error;
@@ -301,6 +315,13 @@ async function acceptResolvedInvitation(
   const owner = createLease();
   const reserved = await runWithRetryableLockTimeout(() =>
     database.transaction().execute(async (tx) => {
+      // Only before the provider is asked: once it has accepted, refusing
+      // would leave them a member there and not here.
+      const actor = await lockActiveUser(tx, identity.userId);
+      if (!actor) throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
+      if (actor.email !== localInvitation.email) {
+        throw new InvitationAccountMismatchError();
+      }
       const organization = await lockActiveOrganization(
         tx,
         localInvitation.org_id,
@@ -372,6 +393,7 @@ async function acceptResolvedInvitation(
     };
   }
   let operation = await markStarted(reserved.operation, owner.token);
+  let providerAccepted = false;
   try {
     operation = await renew(operation, owner.token);
     const accepted = await externalAuth.acceptInvitation(
@@ -391,6 +413,7 @@ async function acceptResolvedInvitation(
       email: reserved.row.email,
       role: reserved.row.role,
     });
+    providerAccepted = true;
     operation = await renew(operation, owner.token);
     const memberships = await externalAuth.listMemberships({
       externalOrgId,
@@ -409,33 +432,62 @@ async function acceptResolvedInvitation(
     ) {
       throw new ExternalAuthAdapterError('contract_mismatch');
     }
-    let finalized: { invitation: InvitationRow; membership: { id: string } };
+    let finalized: {
+      invitation: InvitationRow;
+      membership: { id: string };
+      active: boolean;
+    };
     try {
       finalized = await database.transaction().execute(async (tx) => {
         const acceptedAt = now();
+        const person = await lockUser(tx, identity.userId);
         await lockActiveOrganization(tx, reserved.row.org_id);
-        const invitation = await transitionInvitation(tx, {
+        const current = await lockMembershipByUser(tx, {
+          orgId: reserved.row.org_id,
+          userId: identity.userId,
+        });
+        const decided = membershipDecidedSince(current, operation);
+        if (
+          (decided && current.status !== 'active') ||
+          laterInvitationsDecide(
+            await listLaterInvitations(tx, {
+              orgId: reserved.row.org_id,
+              invitationId: reserved.row.id,
+            }),
+            reserved.row.role,
+          ) !== 'none'
+        ) {
+          throw new ConflictError(INVITATION_CHANGED_MESSAGE);
+        }
+        const previous = await lockInvitation(tx, {
+          orgId: reserved.row.org_id,
           invitationId: reserved.row.id,
-          from: 'pending',
+        });
+        const invitation = await finalizeInvitationAcceptance(tx, {
+          invitationId: reserved.row.id,
           lifecycle: buildStatusChange({
             status: 'accepted',
             changedBy: identity.userId,
             now: acceptedAt,
           }),
         });
-        if (!invitation) throw new ConflictError(INVITATION_CHANGED_MESSAGE);
-        const membership = await upsertAcceptedMembership(tx, {
-          externalAuthId: externalMembership.externalAuthId,
-          orgId: invitation.org_id,
-          userId: identity.userId,
-          role: invitation.role,
-          now: acceptedAt,
-          lifecycle: buildStatusChange({
-            status: 'active',
-            changedBy: identity.userId,
-            now: acceptedAt,
-          }),
-        });
+        if (!previous || !invitation) {
+          throw new ConflictError(INVITATION_CHANGED_MESSAGE);
+        }
+        const membership = decided
+          ? current
+          : await upsertAcceptedMembership(tx, {
+              externalAuthId: externalMembership.externalAuthId,
+              orgId: invitation.org_id,
+              userId: identity.userId,
+              role: invitation.role,
+              now: acceptedAt,
+              lifecycle: buildStatusChange({
+                status: 'active',
+                changedBy: identity.userId,
+                now: acceptedAt,
+              }),
+            });
         operation = await operations.markSucceeded(tx, {
           operationId: operation.id,
           leaseToken: owner.token,
@@ -448,37 +500,49 @@ async function acceptResolvedInvitation(
           action: INVITATION_ACCEPTED,
           resourceType: INVITATION_RESOURCE,
           resourceId: invitation.id,
-          metadata: { previousStatus: 'pending', nextStatus: 'accepted' },
-          correlationId: operation.id,
-        });
-        await audits.append(tx, {
-          orgId: invitation.org_id,
-          attribution: identity.attribution,
-          action: reserved.retainedMembership
-            ? MEMBERSHIP_REACTIVATED
-            : MEMBERSHIP_CREATED,
-          resourceType: 'membership',
-          resourceId: membership.id,
           metadata: {
-            previousStatus: reserved.retainedMembership?.status ?? null,
-            nextStatus: 'active',
-            role: membership.role,
+            previousStatus: previous.status,
+            nextStatus: 'accepted',
           },
           correlationId: operation.id,
         });
-        return { invitation, membership };
+        if (!decided) {
+          await audits.append(tx, {
+            orgId: invitation.org_id,
+            attribution: identity.attribution,
+            action: reserved.retainedMembership
+              ? MEMBERSHIP_REACTIVATED
+              : MEMBERSHIP_CREATED,
+            resourceType: 'membership',
+            resourceId: membership.id,
+            metadata: {
+              previousStatus: reserved.retainedMembership?.status ?? null,
+              nextStatus: 'active',
+              role: membership.role,
+            },
+            correlationId: operation.id,
+          });
+        }
+        return { invitation, membership, active: person?.status === 'active' };
       });
     } catch (error) {
       // WorkOS already accepted the invitation; if local finalization hit a
-      // transient org lock timeout, hand back 202 pending so the UI follows
+      // lock timeout or a deadlock, hand back 202 pending so the UI follows
       // operation recovery instead of clearing the acceptance flow.
-      if (isPostgreSqlError(error) && error.code === '55P03') {
+      if (
+        isPostgreSqlError(error) &&
+        (error.code === '55P03' || error.code === '40P01')
+      ) {
         return {
           kind: 'pending',
           operation: authSyncOperationPendingResponse(operation),
         };
       }
       throw error;
+    }
+    // They have joined, but an account disabled meanwhile reads nothing.
+    if (!finalized.active) {
+      throw new AuthorizationError(INACTIVE_ACCOUNT_REFUSED);
     }
     return buildAcceptanceResult(
       context,
@@ -492,6 +556,14 @@ async function acceptResolvedInvitation(
     const disposition = classifyExternalAuthMutationError(error, {
       retryAfterMs: 60_000,
     });
+    if (disposition.type === 'terminal' && providerAccepted) {
+      // They have joined at the provider, so recovery finishes it here.
+      context.reportFailure(error);
+      return {
+        kind: 'pending',
+        operation: pendingInvitationOperation(operation),
+      };
+    }
     if (disposition.type === 'terminal') {
       await operations.markFailed(database, {
         operationId: operation.id,

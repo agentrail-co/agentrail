@@ -37,6 +37,8 @@ export interface InvitationServiceDependencies {
     | 'listMemberships'
     | 'revokeInvitation'
   >;
+  /** Records a provider's refusal the caller is answered without. */
+  reportFailure: (error: Error) => void;
   notifier?: InvitationNotifier;
   operations?: AuthSyncOperationLifecycle;
   audits?: AuditWriter;

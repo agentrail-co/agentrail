@@ -34,7 +34,7 @@ import {
 
 const UNCONNECTED_AGENT_REFUSED =
   'This agent is not connected to an account yet. Finish connecting it, then try again.';
-const INACTIVE_ACCOUNT_REFUSED =
+export const INACTIVE_ACCOUNT_REFUSED =
   'Your account is not active. Contact support for help.';
 
 export interface RequestAttribution {

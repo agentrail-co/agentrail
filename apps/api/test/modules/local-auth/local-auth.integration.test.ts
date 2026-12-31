@@ -382,6 +382,10 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
         expect(issued.statusCode, issued.body).toBe(201);
         const invitation = sent.find((item) => item.kind === 'invitation');
         expect(invitation?.to).toBe('member@example.com');
+        // The one page that reads the token out of the address.
+        expect(invitation?.url).toContain(
+          `${WEB_ORIGIN}/invitations/open?invitation_token=`,
+        );
         const invitationToken = tokenIn(
           invitation?.url ?? '',
           'invitation_token',
@@ -538,6 +542,12 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
           .where('organization_invitations.email', '=', 'second@example.com')
           .executeTakeFirstOrThrow();
         await directory.acceptInvitation(secondRow.external_auth_id ?? '');
+        // Its time runs out before recovery does its work.
+        await runtime.db
+          .updateTable('organization_invitations')
+          .set({ status: 'expired' })
+          .where('id', '=', secondRow.id)
+          .execute();
         const crashedAt = new Date(Date.now() - 60_000);
         const operation = await runtime.db
           .insertInto('auth_sync_operations')
