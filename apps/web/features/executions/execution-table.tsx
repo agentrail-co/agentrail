@@ -38,11 +38,13 @@ function askTypeOf(execution: SimulationExecution): SimulationAskType | null {
 // arbitrary per-page groups.
 export function ExecutionTable({
   executions,
+  listSearch = '',
   readAt,
   loading,
   empty,
 }: {
   executions: readonly SimulationExecution[];
+  listSearch?: string;
   // When the list was read: times are told relative to it, so they move with
   // each refresh and none reads as still to come.
   readAt: number;
@@ -76,6 +78,7 @@ export function ExecutionTable({
         {executions.map((execution) => (
           <ExecutionRow
             key={execution.runId}
+            href={routes.execution(execution.runId) + listSearch}
             execution={execution}
             now={readAt}
           />
@@ -138,9 +141,11 @@ function VerdictCell({ execution }: { execution: SimulationExecution }) {
 }
 
 function ExecutionRow({
+  href,
   execution,
   now,
 }: {
+  href: string;
   execution: SimulationExecution;
   now: number;
 }) {
@@ -155,7 +160,7 @@ function ExecutionRow({
       <TableCell className="max-w-0 whitespace-normal">
         <TableRowLink>
           <Link
-            href={routes.execution(execution.runId)}
+            href={href}
             className="block text-sm leading-5 font-medium break-words whitespace-normal text-foreground"
           >
             <span className="line-clamp-2 font-semibold">{title}</span>
