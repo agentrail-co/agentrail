@@ -32,6 +32,7 @@ const CAUSE_WORDS: Readonly<Record<string, string>> = {
   'collection.access_blocked': 'the site refused access',
   'collection.server_error': 'the site had a server error',
   'collection.deadline_exhausted': 'the scan ran out of time',
+  'collection.limit_exhausted': 'the scan reached its limit',
   'collection.cancelled': 'the scan was stopped before it got there',
   'collection.network_error': 'the connection to the site failed',
   'collection.robots_unreachable': "the site's robots.txt could not be read",

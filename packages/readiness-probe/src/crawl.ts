@@ -26,6 +26,7 @@ import {
   type Admission,
 } from './http-client.js';
 import { CrawlScope } from './crawl-scope.js';
+import type { ReadAllowance } from './read-allowance.js';
 import { WorkQueue } from './work-queue.js';
 import {
   captureId,
@@ -606,9 +607,11 @@ export class CrawlSession {
       this.coverage(item, 'destination.out_of_scope');
       return;
     }
-    if (item.purpose === 'content')
+    if (item.purpose === 'content') {
+      this.context.allowance?.pageOpened();
       for (const id of item.surfaceIds)
         this.pageCounts.set(id, (this.pageCounts.get(id) ?? 0) + 1);
+    }
     const o = await collectScopedHttp(
       {
         url: item.url,
@@ -696,7 +699,14 @@ export class CrawlSession {
     const references = referenceItems(o, item);
     if (references.incomplete)
       this.coverage(item, 'collection.reference_expansion_exhausted');
-    for (const next of references.items) this.enqueue(next);
+    const { allowance } = this.context;
+    for (const next of references.items) {
+      // Only an XML sitemap's addresses are counted: a page's own links are
+      // bounded by the pages opened.
+      if (item.purpose === 'sitemap' && allowance?.takeSitemapUrl() === false)
+        break;
+      this.enqueue(next);
+    }
   }
   /**
    * Only confirmed entries and fixed conventional indexes are core. A robots
@@ -726,18 +736,46 @@ export class CrawlSession {
       const kind = readKindOf(first);
       this.waiting[kind].delete(first.url);
       if (this.visited.has(kind, first.url)) continue;
+      // A further sitemap has nothing more to give once no address of its
+      // may be taken.
+      if (
+        first.purpose === 'sitemap' &&
+        !first.core &&
+        this.context.allowance?.sitemapsSpent
+      ) {
+        this.context.allowance.reached = true;
+        continue;
+      }
       this.visited.add(kind, first.url);
       return first;
     }
   }
   /** Fetches up to `pageConcurrency` accepted items at once until none is left. */
-  private async drain(accept: (item: Item) => boolean): Promise<void> {
+  private async drain(
+    accept: (item: Item) => boolean,
+    /** What the scan may still read; null for a stage no limit cuts. */
+    allowance: ReadAllowance | null = null,
+  ): Promise<void> {
     const active = new Set<Promise<void>>();
     for (;;) {
       const stopped = stopReason(this.context);
       if (stopped) {
         const item = this.take(accept);
         if (item) this.coverage(item, stopped);
+        break;
+      }
+      if (allowance?.spent) {
+        // The pages being read may lead to more: what a limit leaves unread
+        // is known once they end.
+        if (active.size) {
+          await Promise.race(active);
+          continue;
+        }
+        const item = this.take(accept);
+        if (item) {
+          allowance.reached = true;
+          this.coverage(item, 'collection.limit_exhausted');
+        }
         break;
       }
       const item =
@@ -924,7 +962,7 @@ export class CrawlSession {
     const offset = this.observed.length;
     this.onKept = each;
     try {
-      await this.drain(() => true);
+      await this.drain(() => true, this.context.allowance);
     } finally {
       this.onKept = undefined;
     }

@@ -32,7 +32,7 @@ const scanIdField = canonicalUuidSchema.describe(
 );
 
 const SCAN_FIELDS =
-  'state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out or stopped when the scan ended by itself, else null; surfaces are the URLs it was given.';
+  'state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out, limit_reached or stopped when the scan ended by itself, else null; surfaces are the URLs it was given.';
 
 const NOT_SCORED =
   'Refused for a scan that has not finished: only a finished scan has a result.';

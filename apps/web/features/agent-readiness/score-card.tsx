@@ -789,7 +789,8 @@ function Coverage({
   pending: boolean;
 }) {
   const pages = result?.pageCoverage;
-  const cutShort = scan.coverage === 'budget_ran_out';
+  const cutShort =
+    scan.coverage === 'budget_ran_out' || scan.coverage === 'limit_reached';
   const readPlain = pages ? Math.max(0, pages.captured - pages.rendered) : 0;
   const readJs = pages ? Math.max(0, pages.rendered) : 0;
   const cutShortCount =

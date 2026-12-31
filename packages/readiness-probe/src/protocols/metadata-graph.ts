@@ -534,6 +534,8 @@ export async function collectMetadataGraph(
       soFar: readonly Observation[],
       seed: (observation: Observation) => void,
     ) => Promise<readonly Observation[]>)[];
+    /** Whether a limit on what the scan reads ended its fetches. */
+    limited?: () => boolean;
   } = {},
 ): Promise<{ observations: Observation[]; complete: boolean }> {
   const surfaceCounts = new Map<string, number>();
@@ -962,7 +964,7 @@ export async function collectMetadataGraph(
         }
         continue;
       }
-      if (stopReason(context)) {
+      if (stopReason(context) || options.limited?.()) {
         complete = false;
         incomplete.add(next.input.sourceObservationId);
         continue;

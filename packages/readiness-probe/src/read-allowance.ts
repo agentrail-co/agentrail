@@ -1,0 +1,48 @@
+import { evidenceLine } from '@agentrail/agent-readiness';
+import type {
+  AgentReadinessReadLimits,
+  Observation,
+} from '@agentrail/readiness-contracts';
+
+/** How much a bounded scan has read, against the most it may. */
+export class ReadAllowance {
+  private pages = 0;
+  private evidenceBytes = 0;
+  private sitemapUrls = 0;
+  /** Whether a limit left something unread. */
+  reached = false;
+
+  constructor(private readonly limits: AgentReadinessReadLimits) {}
+
+  /** Counts an observation at the size it is stored at. */
+  recorded(observation: Observation): void {
+    this.evidenceBytes += Buffer.byteLength(evidenceLine(observation));
+  }
+
+  pageOpened(): void {
+    this.pages++;
+  }
+
+  /** Whether one more address may be taken from a sitemap; counts it if so. */
+  takeSitemapUrl(): boolean {
+    if (this.sitemapsSpent) {
+      this.reached = true;
+      return false;
+    }
+    this.sitemapUrls++;
+    return true;
+  }
+
+  get sitemapsSpent(): boolean {
+    return this.sitemapUrls >= this.limits.sitemapUrls;
+  }
+
+  get evidenceSpent(): boolean {
+    return this.evidenceBytes >= this.limits.evidenceBytes;
+  }
+
+  /** Whether the crawl may open no further page. */
+  get spent(): boolean {
+    return this.evidenceSpent || this.pages >= this.limits.pages;
+  }
+}

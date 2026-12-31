@@ -4,10 +4,12 @@ import { lookup as systemLookup } from 'node:dns/promises';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import type {
+  AgentReadinessReadLimits,
   AgentReadinessReadingStep,
   Observation,
 } from '@agentrail/readiness-contracts';
 import { ResolverConfigurationError, SiteFailureError } from './errors.js';
+import { ReadAllowance } from './read-allowance.js';
 import type { UrlPolicy } from './url-policy.js';
 import { honestUserAgents, type UserAgentPolicy } from './user-agents.js';
 
@@ -50,6 +52,8 @@ export interface CollectionContext {
   /** Who the scan says it is. */
   readonly userAgents: UserAgentPolicy;
   readonly pageConcurrency: number;
+  /** What is left of the most the scan may read; null when only time bounds it. */
+  readonly allowance: ReadAllowance | null;
   /** A new ordinal for each capture, so every evidence ID is distinct. */
   readonly nextOrdinal: () => number;
   /** Keeps an observation the moment it is captured. */
@@ -144,6 +148,8 @@ export function createContext(input: {
   urlPolicy: UrlPolicy;
   /** Defaults to naming the probe (`honestUserAgents`). */
   userAgents?: UserAgentPolicy;
+  /** The most the scan may read; only its time bounds it without them. */
+  limits?: AgentReadinessReadLimits | undefined;
   record: (observation: Observation) => void;
   stage: (step: AgentReadinessReadingStep) => void;
   stopSignal?: AbortSignal;
@@ -154,6 +160,7 @@ export function createContext(input: {
   const signal = input.stopSignal
     ? AbortSignal.any([deadline, input.stopSignal])
     : deadline;
+  const allowance = input.limits ? new ReadAllowance(input.limits) : null;
   let ordinal = 0;
   return Object.freeze({
     scanId: input.scanId,
@@ -164,8 +171,12 @@ export function createContext(input: {
     urlPolicy: input.urlPolicy,
     userAgents: input.userAgents ?? honestUserAgents(),
     pageConcurrency: input.pageConcurrency,
+    allowance,
     nextOrdinal: () => ++ordinal,
-    record: input.record,
+    record: (observation: Observation) => {
+      allowance?.recorded(observation);
+      input.record(observation);
+    },
     stage: (step: AgentReadinessReadingStep) => {
       if (!signal.aborted) input.stage(step);
     },

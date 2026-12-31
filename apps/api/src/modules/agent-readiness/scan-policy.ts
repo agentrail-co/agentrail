@@ -1,3 +1,5 @@
+import type { AgentReadinessReadLimits } from '@agentrail/contracts';
+
 import type { ScanRef } from './scan-lifecycle.js';
 
 /**
@@ -10,6 +12,19 @@ import type { ScanRef } from './scan-lifecycle.js';
  * with, so changing this never re-judges a scan already taken.
  */
 export const SCAN_BUDGET_SECONDS = 10 * 60;
+
+/**
+ * The most a public scan reads. Every scan that ran out of memory had
+ * recorded over 122 MB; 24 public scans scored again on their first 100 pages
+ * kept their grade, and all but one its score; the most their sitemaps listed
+ * was 16,362 addresses (measured 2026-12-31). A workspace's scan has no such
+ * limits: only its time bounds it.
+ */
+export const PUBLIC_SCAN_LIMITS: AgentReadinessReadLimits = {
+  pages: 100,
+  evidenceBytes: 100_000_000,
+  sitemapUrls: 50_000,
+};
 
 /**
  * How long after its budget a running scan may stay silent before the API
