@@ -7,6 +7,7 @@ import {
   type Insertable,
   type JourneyLinkRefusal,
   type JourneySurface,
+  type RawBuilder,
   sql,
 } from '@agentrail/db';
 import type { Linkage, LinkageConfig } from '@agentrail/capture-schema';
@@ -72,46 +73,66 @@ const UNSTORED_WORK = sql<boolean>`(accepted > 0 or frame_batches > 0 or span_re
 export const STORED_WORK = sql<boolean>`((accepted - crawler_events) > 0 or frame_batches > 0 or span_records > 0 or log_records > 0)`;
 
 /**
- * The ledger calls with work no run has linked, of these workspaces (or of
- * every workspace, for the sweep), each branch on its own partial index:
- * those ClickHouse does not hold yet (`journey_ingest_calls_pending_unstored_idx`,
- * whose `crawler_events` is always 0, since only the ingest worker writes it
- * and it writes stored rows), and those it does, less a call of nothing but
- * unkeyed crawler visits (`journey_ingest_calls_pending_stored_work_idx`).
- * Together, every call with `(accepted - crawler_events) > 0 or
- * frame_batches > 0 or span_records > 0 or log_records > 0`, and never a
- * crawler-only call `clickhouse` mode leaves unlinked until retention.
- * Each predicate is its index's, word for word, so the planner can use it.
+ * One workspace's ledger calls with work no run has linked, each branch on
+ * its own partial index: those ClickHouse does not hold yet
+ * (`journey_ingest_calls_pending_unstored_idx`, whose `crawler_events` is
+ * always 0, since only the ingest worker writes it and it writes stored
+ * rows), and those it does, less a call of nothing but unkeyed crawler visits
+ * (`journey_ingest_calls_pending_stored_work_idx`). Together, every call with
+ * `(accepted - crawler_events) > 0 or frame_batches > 0 or span_records > 0 or
+ * log_records > 0`, and never a crawler-only call `clickhouse` mode leaves
+ * unlinked until retention. Each predicate is its index's, word for word, so
+ * the planner can use it.
  */
 export function pendingLedgerCalls(
   executor: DatabaseExecutor,
-  scopes: readonly WorkspaceScope[] | 'all',
+  scope: WorkspaceScope,
 ) {
-  const branch = (stored: boolean) => {
-    let query = executor
+  const calls = () =>
+    executor
       .selectFrom('journey_ingest_calls')
-      .select(['org_id', 'workspace_id', 'id', 'received_at'])
-      .select(pipelineStorage(executor).stored().as('raw_ready'))
+      .select(['id', 'received_at'])
+      .where('org_id', '=', scope.orgId)
+      .where('workspace_id', '=', scope.workspaceId)
       .where('linked_run_id', 'is', null);
-    query = stored
-      ? query.where(pipelineStorage(executor).stored()).where(STORED_WORK)
-      : query
-          .where(sql<boolean>`not ${pipelineStorage(executor).stored()}`)
-          .where(UNSTORED_WORK);
-    if (scopes !== 'all')
-      query = query.where((eb) =>
-        eb.or(
-          scopes.map((scope) =>
-            eb.and([
-              eb('org_id', '=', scope.orgId),
-              eb('workspace_id', '=', scope.workspaceId),
-            ]),
-          ),
-        ),
-      );
-    return query;
-  };
-  return branch(false).unionAll(branch(true));
+  const stored = pipelineStorage(executor).stored();
+  return calls()
+    .where(sql<boolean>`not ${stored}`)
+    .where(UNSTORED_WORK)
+    .unionAll(calls().where(stored).where(STORED_WORK));
+}
+
+/**
+ * When the oldest of a workspace's pending ledger calls was received, on one
+ * of `pendingLedgerCalls`' two branches; null with none. A subquery over an
+ * outer row's scope, so a read of many workspaces makes one index probe for
+ * each and never grows with their backlog or their linked calls. It keeps the
+ * index's order and its `limit 1`: PostgreSQL takes `accepted`,
+ * `linked_run_id` and the rest as independent, so it expects half a million
+ * pending calls where prod held 200, and asked for them as a set it scanned
+ * the whole 14-million-row ledger, every minute, until the scans held the
+ * disk at its limit and other statements timed out (December 2026).
+ */
+function oldestLedgerCall(
+  executor: DatabaseExecutor,
+  scope: {
+    readonly orgId: RawBuilder<string>;
+    readonly workspaceId: RawBuilder<string>;
+  },
+  branch: 'stored' | 'unstored',
+): RawBuilder<Date | null> {
+  const stored = pipelineStorage(executor).stored();
+  return sql<Date | null>`(
+    select received_at
+    from journey_ingest_calls
+    where org_id = ${scope.orgId}
+      and workspace_id = ${scope.workspaceId}
+      and linked_run_id is null
+      and ${branch === 'stored' ? stored : sql`not ${stored}`}
+      and ${branch === 'stored' ? STORED_WORK : UNSTORED_WORK}
+    order by received_at, id
+    limit 1
+  )`;
 }
 
 /**
@@ -534,45 +555,41 @@ export async function hasPendingCalls(
  * Pending means what `pendingBranches` means, raw stored or not: a call no
  * run has linked that added events, frames or telemetry, or one whose
  * telemetry work no run has linked. Each scope keeps both of its predicates.
- * The candidates come from the pending branches only, each on its pending
- * partial index, so the work grows with the backlog and never with settled
- * history.
+ * The ledger's branches answer from the first entry of their pending indexes
+ * (`oldestLedgerCall`); only pending telemetry work, which holds no receive
+ * time of its own, is joined to its calls.
  */
 export async function findOldestPendingReceivedAt(
   executor: DatabaseExecutor,
   scopes: readonly WorkspaceScope[],
 ): Promise<Date | null> {
   if (scopes.length === 0) return null;
-  const pending = executor
-    .selectFrom(pendingLedgerCalls(executor, scopes).as('ledger'))
-    .select(['org_id', 'workspace_id', 'id'])
-    .union(
-      executor
-        .selectFrom('journey_telemetry_work')
-        .select(['org_id', 'workspace_id', 'call_id as id'])
-        .where((eb) =>
-          eb.or(
-            scopes.map((scope) =>
-              eb.and([
-                eb('org_id', '=', scope.orgId),
-                eb('workspace_id', '=', scope.workspaceId),
-              ]),
-            ),
-          ),
-        )
-        .where('linked_run_id', 'is', null),
-    );
-  const row = await executor
-    .selectFrom(pending.as('p'))
-    .innerJoin('journey_ingest_calls as c', (join) =>
-      join
-        .onRef('c.org_id', '=', 'p.org_id')
-        .onRef('c.workspace_id', '=', 'p.workspace_id')
-        .onRef('c.id', '=', 'p.id'),
-    )
-    .select((eb) => eb.fn.min('c.received_at').as('oldest'))
-    .executeTakeFirst();
-  return row?.oldest ?? null;
+  const scope = {
+    orgId: sql.ref<string>('scope.org_id'),
+    workspaceId: sql.ref<string>('scope.workspace_id'),
+  };
+  const { rows } = await sql<{ oldest: Date | null }>`
+    select min(least(
+      ${oldestLedgerCall(executor, scope, 'unstored')},
+      ${oldestLedgerCall(executor, scope, 'stored')},
+      (
+        select min(c.received_at)
+        from journey_telemetry_work w
+        join journey_ingest_calls c
+          on c.org_id = w.org_id
+          and c.workspace_id = w.workspace_id
+          and c.id = w.call_id
+        where w.org_id = scope.org_id
+          and w.workspace_id = scope.workspace_id
+          and w.linked_run_id is null
+      )
+    )) as oldest
+    from unnest(
+      ${scopes.map((each) => each.orgId)}::uuid[],
+      ${scopes.map((each) => each.workspaceId)}::uuid[]
+    ) as scope (org_id, workspace_id)
+  `.execute(executor);
+  return rows[0]?.oldest ?? null;
 }
 
 /** Open journeys (received at or after the cutoff) beside each of these join keys they hold, by its SHA-256. */
@@ -1116,7 +1133,10 @@ export function insertRevisions(
  * run has linked), across tenants, a keyset page at a time by workspace id:
  * the sweep's one read, the bounded exception in `agentrail/packages/db/AGENTS.md`.
  * Only an undeleted workspace of an active organization is named; each is
- * then linked under both of its predicates.
+ * then linked under both of its predicates. A workspace that reads only
+ * ClickHouse is named for a call ClickHouse holds, unless `includeUnstored`
+ * asks for any. It walks the workspaces and probes each one's pending indexes
+ * (`oldestLedgerCall`), so it grows with the workspaces, not their calls.
  */
 export function findWorkspacesWithPendingCalls(
   executor: DatabaseExecutor,
@@ -1126,48 +1146,46 @@ export function findWorkspacesWithPendingCalls(
     readonly includeUnstored?: boolean;
   },
 ) {
-  const pending = executor
-    .selectFrom(pendingLedgerCalls(executor, 'all').as('ledger'))
-    .select(['org_id', 'workspace_id'])
-    .select('raw_ready')
-    .union(
-      executor
-        .selectFrom('journey_telemetry_work as w')
-        .innerJoin('journey_ingest_calls as c', (join) =>
-          join
-            .onRef('c.org_id', '=', 'w.org_id')
-            .onRef('c.workspace_id', '=', 'w.workspace_id')
-            .onRef('c.id', '=', 'w.call_id'),
-        )
-        .select(['w.org_id', 'w.workspace_id'])
-        .select(pipelineStorage(executor).stored('c').as('raw_ready'))
-        .where('w.linked_run_id', 'is', null),
-    );
+  const storage = pipelineStorage(executor);
+  const scope = {
+    orgId: sql.ref<string>('workspaces.org_id'),
+    workspaceId: sql.ref<string>('workspaces.id'),
+  };
+  const telemetryWork = (callIs: RawBuilder<boolean>) => sql<boolean>`exists (
+    select 1
+    from journey_telemetry_work w
+    join journey_ingest_calls c
+      on c.org_id = w.org_id
+      and c.workspace_id = w.workspace_id
+      and c.id = w.call_id
+    where w.org_id = workspaces.org_id
+      and w.workspace_id = workspaces.id
+      and w.linked_run_id is null
+      and ${callIs}
+  )`;
+  const readsUnstored =
+    page.includeUnstored === true
+      ? sql<boolean>`true`
+      : sql<boolean>`${storage.mode('workspaces')} not in ('clickhouse_reads', 'clickhouse')`;
   let query = executor
-    .selectFrom(pending.as('pending'))
-    .innerJoin('workspaces', (join) =>
-      join
-        .onRef('workspaces.org_id', '=', 'pending.org_id')
-        .onRef('workspaces.id', '=', 'pending.workspace_id'),
-    )
+    .selectFrom('workspaces')
     .innerJoin('organizations', 'organizations.id', 'workspaces.org_id')
-    .select(['pending.org_id as orgId', 'pending.workspace_id as workspaceId'])
-    .distinct()
+    .select(['workspaces.org_id as orgId', 'workspaces.id as workspaceId'])
     .where('workspaces.deleted_at', 'is', null)
-    .where('organizations.status', '=', 'active');
-  if (page.includeUnstored !== true)
-    query = query.where((eb) =>
-      eb.or([
-        eb('pending.raw_ready', '=', true),
-        eb(pipelineStorage(executor).mode('workspaces'), 'not in', [
-          'clickhouse_reads',
-          'clickhouse',
-        ]),
-      ]),
+    .where('organizations.status', '=', 'active')
+    .where(
+      sql<boolean>`(
+        ${oldestLedgerCall(executor, scope, 'stored')} is not null
+        or ${telemetryWork(storage.stored('c'))}
+        or (${readsUnstored} and (
+          ${oldestLedgerCall(executor, scope, 'unstored')} is not null
+          or ${telemetryWork(sql<boolean>`not ${storage.stored('c')}`)}
+        ))
+      )`,
     );
   if (page.after !== null)
-    query = query.where('pending.workspace_id', '>', page.after);
-  return query.orderBy('pending.workspace_id').limit(page.limit).execute();
+    query = query.where('workspaces.id', '>', page.after);
+  return query.orderBy('workspaces.id').limit(page.limit).execute();
 }
 
 export function findLinkedEventIds(
@@ -1299,7 +1317,7 @@ export async function countPendingCalls(
   scope: WorkspaceScope,
 ): Promise<number> {
   const row = await db
-    .selectFrom(pendingLedgerCalls(db, [scope]).as('pending'))
+    .selectFrom(pendingLedgerCalls(db, scope).as('pending'))
     .select((eb) => eb.fn.countAll<string>().as('count'))
     .executeTakeFirstOrThrow();
   return Number(row.count);
