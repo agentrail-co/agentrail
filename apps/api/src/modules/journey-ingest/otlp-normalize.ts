@@ -289,7 +289,9 @@ function entryOf(
   const mcp = sdkMcp ? mcpFactsOf(attributes) : undefined;
   const payload = sdkMcp ? payloadOf(attributes) : undefined;
   const start = millisecondsOf(span.startTimeUnixNano);
-  const mcpSession = sdkMcp ? mcpSessionOf(attributes, resource, start) : null;
+  // Backend SDK HTTP entry spans (e.g. Streamable HTTP GET/DELETE) may carry
+  // an MCP session hash without being JSON-RPC MCP steps themselves.
+  const mcpSession = sdk ? mcpSessionOf(attributes, resource, start) : null;
   // A customer's CLI said who it is on the request (x-agentrail-cli): only
   // our server SDKs read the header and send what it said.
   const facts = sdk ? cliFactsOf(attributes) : { cli: null, notTaken: [] };

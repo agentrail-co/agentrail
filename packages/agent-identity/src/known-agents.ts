@@ -238,13 +238,16 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * API seen in live traffic 2026-12-11 as `Cursor-GrokBot-HTTP/1.0`; its browser
    * signs as `cursorusercontent.com` (below). Amazon's Nova Act appends
    * ` Agent-NovaAct/<version>` to the browser it launches (aws/nova-act
-   * playwright.py). A token `isbot` would read as a crawler's: the list wins.
+   * playwright.py). Muse's personal agent sends `Muse-PersonalAgent/0.3`
+   * (seen in live traffic 2026-12-30); its cloud browser signs with keys at
+   * `muse.ai` (below). A token `isbot` would read as a crawler's: the list wins.
    */
   entry('Manus', 'harness', 'Manus', { userAgent: ['Manus-User/'] }),
   entry('Grok Bot', 'harness', 'Anysphere', {
     userAgent: ['Cursor-GrokBot-HTTP/'],
   }),
   entry('Nova Act', 'harness', 'Amazon', { userAgent: ['Agent-NovaAct/'] }),
+  entry('Muse', 'harness', 'Meta', { userAgent: ['Muse-PersonalAgent/'] }),
 
   // Assistants: their connectors call servers for a person.
   /* `claude-ai` and `Anthropic`, https://claude.com/docs/connectors/building/testing. */
@@ -600,7 +603,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * version, since Telegram's preview names it bare (`TelegramBot (like
    * TwitterBot)`); Slack's, https://api.slack.com/robots:
    * `Slackbot-LinkExpanding 1.0`, which "responds to links that Slack users
-   * post", and `Slack-ImgProxy 0.19`, which fetches the images posted.
+   * post", and `Slack-ImgProxy 0.19`, which fetches the images posted; and
+   * Grok Bot's link-preview fetcher, `GrokBot-LinkPreview/1.0`, seen in
+   * live traffic 2026-12-30.
    */
   entry('LinkedInBot', 'crawler', 'LinkedIn', { userAgent: ['LinkedInBot'] }),
   entry('Twitterbot', 'crawler', 'X', { userAgent: ['Twitterbot/'] }),
@@ -609,6 +614,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   }),
   entry('Slack-ImgProxy', 'crawler', 'Slack', {
     userAgent: ['Slack-ImgProxy'],
+  }),
+  entry('GrokBot-LinkPreview', 'crawler', 'Anysphere', {
+    userAgent: ['GrokBot-LinkPreview/'],
   }),
 
   // CLIs, each from the source that writes its user agent.
