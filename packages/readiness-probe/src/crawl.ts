@@ -26,6 +26,7 @@ import {
   type Admission,
 } from './http-client.js';
 import { CrawlScope } from './crawl-scope.js';
+import { WorkQueue } from './work-queue.js';
 import {
   captureId,
   captured,
@@ -173,22 +174,8 @@ class VisitLedger {
     this.visitedByKind[kind].add(url);
   }
 }
-/**
- * Removes and returns the best item, when `accept` takes it: one pass instead
- * of a sort every turn. The first of equals wins, as a stable sort gives.
- */
-export function takeBest<T>(
-  items: T[],
-  rank: (a: T, b: T) => number,
-  accept: (item: T) => boolean = () => true,
-): T | undefined {
-  let best: { item: T; index: number } | undefined;
-  for (const [index, item] of items.entries())
-    if (!best || rank(item, best.item) < 0) best = { item, index };
-  if (!best || !accept(best.item)) return undefined;
-  items.splice(best.index, 1);
-  return best.item;
-}
+/** The items still to read, by `CrawlReadKind` and address. */
+type WaitingItems = Readonly<Record<CrawlReadKind, Map<string, Item>>>;
 type RobotsPolicy = ReturnType<typeof parseRobots>;
 /**
  * A robots.txt as RFC 9309 reads it: one that was fetched gives its rules (an
@@ -308,7 +295,20 @@ export class CrawlSession {
   private readonly policies = new Map<string, RobotsPolicy | null>();
   private readonly policyReads = new Map<string, Promise<void>>();
   private readonly visited = new VisitLedger();
-  private readonly queue: Item[] = [];
+  private readonly waiting: WaitingItems = {
+    page: new Map(),
+    file: new Map(),
+    artifact: new Map(),
+  };
+  /**
+   * The waiting items, best first. An item found again as something more (an
+   * entry, a core file, another surface's) is added again as that; the queue
+   * still holds what it was, which `waiting` no longer names.
+   */
+  private readonly queue = new WorkQueue<Item>(
+    (item) => JSON.stringify(item.surfaceIds),
+    (a, b) => this.rank(a, b),
+  );
   private essentialsCollected = false;
   /** Told of each observation as it is kept, while a stage asks for that. */
   private onKept: ((observation: Observation) => void) | undefined;
@@ -351,19 +351,29 @@ export class CrawlSession {
     if (!url) return;
     const kind = readKindOf(item);
     if (this.visited.has(kind, url)) return;
-    const queued = this.queue.find(
-      (candidate) => candidate.url === url && readKindOf(candidate) === kind,
-    );
-    if (queued) {
-      queued.entry ||= item.entry;
-      queued.core ||= item.core;
-      queued.rootFile ||= item.rootFile;
-      queued.surfaceIds = [
-        ...new Set([...queued.surfaceIds, ...item.surfaceIds]),
-      ];
+    const queued = this.waiting[kind].get(url);
+    if (!queued) {
+      this.wait(kind, { ...item, url });
       return;
     }
-    this.queue.push({ ...item, url });
+    const surfaceIds = new Set([...queued.surfaceIds, ...item.surfaceIds]);
+    const more =
+      (item.entry && !queued.entry) ||
+      (item.core && !queued.core) ||
+      (item.rootFile && !queued.rootFile) ||
+      surfaceIds.size > queued.surfaceIds.length;
+    if (more)
+      this.wait(kind, {
+        ...queued,
+        entry: queued.entry || item.entry,
+        core: queued.core || item.core,
+        rootFile: queued.rootFile || item.rootFile,
+        surfaceIds: [...surfaceIds],
+      });
+  }
+  private wait(kind: CrawlReadKind, item: Item): void {
+    this.waiting[kind].set(item.url, item);
+    this.queue.add(item);
   }
   private enqueueIndexes(item: Item, entry: URL): void {
     const directory = /\.[a-z0-9]{1,8}$/iu.test(entry.pathname)
@@ -688,24 +698,33 @@ export class CrawlSession {
       this.coverage(item, 'collection.reference_expansion_exhausted');
     for (const next of references.items) this.enqueue(next);
   }
-  /** The next item to fetch, or undefined when none may start now. */
-  private take(accept: (item: Item) => boolean): Item | undefined {
-    // Only confirmed entries and fixed conventional indexes are core. A
-    // robots file can advertise arbitrarily many top-level sitemap documents.
-    // Root files come next, so their stage takes every one of them.
+  /**
+   * Only confirmed entries and fixed conventional indexes are core. A robots
+   * file can advertise arbitrarily many top-level sitemap documents. Root
+   * files come next, so their stage takes every one of them.
+   */
+  private rank(a: Item, b: Item): number {
     const sampled = (item: Item) =>
       Math.min(...item.surfaceIds.map((id) => this.pageCounts.get(id) ?? 0));
-    const rank = (a: Item, b: Item) =>
+    return (
       Number(b.entry) - Number(a.entry) ||
       Number(b.core) - Number(a.core) ||
       Number(b.rootFile) - Number(a.rootFile) ||
       sampled(a) - sampled(b) ||
       a.depth - b.depth ||
-      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
+      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0)
+    );
+  }
+  /** The next item to fetch, or undefined when none may start now. */
+  private take(accept: (item: Item) => boolean): Item | undefined {
+    const current = (item: Item) =>
+      this.waiting[readKindOf(item)].get(item.url) === item;
     for (;;) {
-      const first = takeBest(this.queue, rank, accept);
+      const first = this.queue.take((item) => !current(item) || accept(item));
       if (!first) return undefined;
+      if (!current(first)) continue;
       const kind = readKindOf(first);
+      this.waiting[kind].delete(first.url);
       if (this.visited.has(kind, first.url)) continue;
       this.visited.add(kind, first.url);
       return first;

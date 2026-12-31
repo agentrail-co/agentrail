@@ -25,9 +25,9 @@ import {
   successful,
   type MetadataOperation,
 } from '@agentrail/agent-readiness';
-import { takeBest } from '../crawl.js';
 import { graphqlEndpoints } from '../http-client.js';
 import { CaptureNotRecordedError } from '../errors.js';
+import { WorkQueue } from '../work-queue.js';
 import { collectMetadata } from './graphql.js';
 import {
   stopReason,
@@ -528,8 +528,21 @@ export async function collectMetadataGraph(
     ) => Promise<readonly Observation[]>)[];
   } = {},
 ): Promise<{ observations: Observation[]; complete: boolean }> {
+  const surfaceCounts = new Map<string, number>();
+  const sampled = (item: Pending) =>
+    item.input.surfaceIds.length
+      ? Math.min(
+          ...item.input.surfaceIds.map((id) => surfaceCounts.get(id) ?? 0),
+        )
+      : 0;
   const observations: Observation[] = [...sources],
-    pending: Pending[] = [],
+    pending = new WorkQueue<Pending>(
+      (item) => JSON.stringify(item.input.surfaceIds),
+      (a, b) =>
+        Number(!!b.core) - Number(!!a.core) ||
+        sampled(a) - sampled(b) ||
+        a.depth - b.depth,
+    ),
     associations = new Set<string>(),
     captureAssociations = new Map<string, Observation[]>(),
     callers = new Map(
@@ -544,7 +557,6 @@ export async function collectMetadataGraph(
     >();
   let complete = true;
   const incomplete = new Set<string>();
-  const surfaceCounts = new Map<string, number>();
   const papHosts = new Set<string>();
   function expand(o: Observation, depth: number) {
     const parsed = links(o, papHosts);
@@ -552,7 +564,7 @@ export async function collectMetadataGraph(
       incomplete.add(o.id);
       complete = false;
     }
-    pending.push(...parsed.items.map((input) => ({ input, depth })));
+    for (const input of parsed.items) pending.add({ input, depth });
   }
   // Reference meaning belongs to the versioned description root, not to a
   // standalone external document (which may be an Example Object or a map).
@@ -567,6 +579,19 @@ export async function collectMetadataGraph(
   // surrealdb.com's 518 KB YAML description, 114 ms a parse, was recorded
   // 111 times, and the scan spent its budget and more parsing it.
   const descriptions = new Map<Observation[], ReturnType<typeof document>>();
+  // How many of a capture's associations each reference was already followed
+  // for. Every pass finds every reference again, and following it again for
+  // every association made the work left grow with the square of the pages
+  // that link one description: a site with 64 such pages was still sorting
+  // it eight minutes after its last page was read.
+  const followed = new Map<string, number>();
+  // What a description refers to, found again only once something new was
+  // read: an alias repeats an address the scan has, so it resolves nothing.
+  let reads = sources.length;
+  const inspected = new Map<
+    Observation[],
+    { reads: number; refs: ReturnType<typeof inspectReferences> }
+  >();
   function expandReferences(depth: number, final = false) {
     const read = new Set<Observation[]>();
     for (const root of observations) {
@@ -590,9 +615,13 @@ export async function collectMetadataGraph(
         !('swagger' in parsed.value)
       )
         continue;
+      const known = inspected.get(group);
       const refs = parsed.reason
         ? null
-        : inspectReferences(parsed.value, root, { observations });
+        : known?.reads === reads
+          ? known.refs
+          : inspectReferences(parsed.value, root, { observations });
+      if (refs) inspected.set(group, { reads, refs });
       if (final && (parsed.reason || refs?.reason)) {
         for (const member of group) incomplete.add(member.id);
         complete = false;
@@ -609,10 +638,12 @@ export async function collectMetadataGraph(
           complete = false;
           continue;
         }
-        for (const associated of captureAssociations.get(source.id) ?? [
-          source,
-        ]) {
-          pending.push({
+        const linked = captureAssociations.get(source.id) ?? [source];
+        const reference = JSON.stringify([source.id, url, contextUrl]);
+        const unfollowed = linked.slice(followed.get(reference) ?? 0);
+        followed.set(reference, linked.length);
+        for (const associated of unfollowed) {
+          pending.add({
             depth,
             input: {
               operation: 'api.schema-reference',
@@ -664,7 +695,7 @@ export async function collectMetadataGraph(
           ? []
           : [source.requestedUrl]),
       ]))
-        pending.push({
+        pending.add({
           depth: 0,
           core: true,
           input: {
@@ -754,7 +785,7 @@ export async function collectMetadataGraph(
         string | null,
         MetadataInput['discoveryHint']?,
       ][])
-        pending.push({
+        pending.add({
           depth: 0,
           core: true,
           input: {
@@ -772,7 +803,7 @@ export async function collectMetadataGraph(
       // handshake too: where the address is, not where its page landed.
       const card = new URL(source.requestedUrl);
       card.pathname = card.pathname.replace(/\/$/, '') + '/server-card';
-      pending.push({
+      pending.add({
         depth: 0,
         core: true,
         input: {
@@ -788,7 +819,7 @@ export async function collectMetadataGraph(
       // Each GraphQL endpoint the entry address could have is asked to
       // describe itself.
       for (const url of graphqlEndpoints(source.requestedUrl))
-        pending.push({
+        pending.add({
           depth: 0,
           core: true,
           input: {
@@ -806,18 +837,8 @@ export async function collectMetadataGraph(
   seedSources(sources);
   expandReferences(0);
   async function drain(): Promise<void> {
-    const sampled = (item: Pending) =>
-      item.input.surfaceIds.length
-        ? Math.min(
-            ...item.input.surfaceIds.map((id) => surfaceCounts.get(id) ?? 0),
-          )
-        : 0;
-    const rank = (a: Pending, b: Pending) =>
-      Number(!!b.core) - Number(!!a.core) ||
-      sampled(a) - sampled(b) ||
-      a.depth - b.depth;
     for (;;) {
-      const next = takeBest(pending, rank);
+      const next = pending.take();
       if (!next) break;
       // One request per file: the page that advertised it does not change
       // what is fetched, only whose record it joins.
@@ -919,6 +940,7 @@ export async function collectMetadataGraph(
           },
         };
       observations.push(captured(context, o));
+      reads++;
       callers.set(o.id, caller);
       captureAssociations.set(o.id, [o]);
       collected.set(key, { observation: o, callers: new Set([caller]) });
@@ -933,6 +955,7 @@ export async function collectMetadataGraph(
   await drain();
   const add = (added: readonly Observation[]) => {
     observations.push(...added);
+    reads += added.length;
     for (const source of added)
       callers.set(source.id, JSON.stringify([source.id, source.surfaceIds]));
     seedSources(added);

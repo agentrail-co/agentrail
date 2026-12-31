@@ -183,6 +183,17 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
       header: insideHeader(node),
     });
   }
+  // Read once: a page can hold thousands of controls among tens of thousands
+  // of elements, and looking through them all for each control's label took
+  // 19 s on a documentation page of 2.5 MB, against 2 s.
+  const labels = new Map<string, Element[]>();
+  for (const element of elements) {
+    if (element.tagName !== 'label') continue;
+    const named = attr(element, 'for');
+    const same = labels.get(named);
+    if (same) same.push(element);
+    else labels.set(named, [element]);
+  }
   const controls = visible
     .filter(
       (e) =>
@@ -210,13 +221,8 @@ function readDocument(text: string, responseUrl: string): DocumentStructure {
           .map((n) => textOf(n))
           .join(' ')
           .trim() || attr(e, 'aria-label').trim();
-      const label = elements
-        .filter(
-          (n) =>
-            n.tagName === 'label' &&
-            !!attr(e, 'id') &&
-            attr(n, 'for') === attr(e, 'id'),
-        )
+      const id = attr(e, 'id');
+      const label = ((id && labels.get(id)) || [])
         .map((n) => textOf(n))
         .join(' ');
       let parent: Node | null = e.parentNode;

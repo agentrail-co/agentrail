@@ -1,0 +1,85 @@
+import type { AgentReadinessFinding, Observation } from '@agentrail/contracts';
+import { expect, it } from 'vitest';
+
+import { remediationInput } from '../../src/modules/agent-readiness/fix-prompt.js';
+
+const SCAN_ID = '00000000-0000-4000-8000-000000000001';
+const PAGE = 'https://example.com/';
+
+/** A complete, successful read whose body the collector keeps nowhere. */
+const bodiless = (
+  id: string,
+  read: Pick<Observation, 'kind' | 'payload'>,
+): Observation =>
+  ({
+    id,
+    attemptId: SCAN_ID,
+    resourceId: id,
+    surfaceIds: ['website'],
+    requestedUrl: PAGE,
+    finalUrl: PAGE,
+    capturedAt: '2026-01-01T00:00:00.000Z',
+    request: { method: 'GET', headers: [], bodySha256: null },
+    response: { status: 200, headers: [], text: null },
+    state: 'complete',
+    reasonCode: null,
+    ...read,
+  }) as Observation;
+
+it('writes a fix prompt for a finding that rests on a page seen in Chrome and an MCP handshake, which keep no body', () => {
+  // Fails if someone reads every piece of evidence as a metadata document:
+  // asking the engine for a body the collector never keeps throws, and the
+  // fix prompt of any such finding answers 500.
+  const evidence = [
+    bodiless('browser-view', { kind: 'browser', payload: null }),
+    bodiless('mcp-handshake', {
+      kind: 'protocol',
+      payload: {
+        metadata: {
+          operation: 'mcp.runtime',
+          sourceObservationId: 'home',
+          contextUrl: PAGE,
+          expectedIdentifier: null,
+          advertised: true,
+        },
+      },
+    }),
+  ];
+  const evidenceIds = evidence.map((o) => o.id);
+  const finding: AgentReadinessFinding = {
+    checkId: 'example-check',
+    checkVersion: '1',
+    resourceId: 'browser-view',
+    surfaceIds: ['website'],
+    outcome: 'fail',
+    reasonCode: 'example.reason',
+    evidenceIds,
+    assertions: [
+      {
+        id: 'part',
+        outcome: 'fail',
+        reasonCode: 'example.reason',
+        evidenceIds,
+      },
+    ],
+  };
+
+  const input = remediationInput({
+    scanId: SCAN_ID,
+    targets: [{ id: 'website', kind: 'website', url: PAGE }],
+    findings: [{ findingId: `${SCAN_ID}:0`, finding, resourceUrl: PAGE }],
+    observations: new Map(evidence.map((o) => [o.id, o])),
+  });
+
+  expect(input.findings[0]?.evidence).toEqual(
+    evidence.map((o) => ({
+      evidenceId: o.id,
+      state: 'available',
+      sourceUrl: PAGE,
+      capturedAt: o.capturedAt,
+      facts: [],
+      snippet: null,
+      truncated: false,
+    })),
+  );
+});
