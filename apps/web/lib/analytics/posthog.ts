@@ -20,32 +20,51 @@ export function posthogProjectKey(): string | undefined {
   return key;
 }
 
+/**
+ * Address parameters that let whoever reads them act for someone: a vendor's
+ * callback, an app's sign-in request, an emailed link. PostHog starts before
+ * a page can take them off its address, so it is told to mask them.
+ */
+const SECRET_PARAMETERS = [
+  'code',
+  'state',
+  'installation_id',
+  'request',
+  'token',
+  'invitation_token',
+];
+
+/**
+ * Masks them in one address, for the requests a session replay lists. The API
+ * takes `request`, an app's sign-in request, in its path.
+ */
+function maskSecrets(address: string): string {
+  return address
+    .replace(
+      new RegExp(`([?&](?:${SECRET_PARAMETERS.join('|')})=)[^&#]*`, 'g'),
+      '$1<masked>',
+    )
+    .replace(/(\/connect\/requests\/)[^/?#]+/, '$1<masked>');
+}
+
 export function posthogInitOptions(): Partial<PostHogConfig> {
   return {
     api_host: POSTHOG_PROXY_PATH,
     ui_host: POSTHOG_UI_HOST,
     defaults: POSTHOG_DEFAULTS,
     person_profiles: 'identified_only',
+    // Covers every event, heatmap and replayed page address. It masks ad
+    // click ids (`gclid` and the like) too; `utm_` parameters are kept.
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: SECRET_PARAMETERS,
+    session_recording: {
+      // The requests a replay lists are not covered by the setting above.
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        ...(request.name ? { name: maskSecrets(request.name) } : {}),
+      }),
+      // A mask function of ours turns PostHog's own scrubbing of bodies off.
+      recordBody: false,
+    },
   };
-}
-
-/** Ingestion rewrites. Static and array assets must precede the catch-all. */
-export function posthogProxyRewrites(): {
-  source: string;
-  destination: string;
-}[] {
-  return [
-    {
-      source: `${POSTHOG_PROXY_PATH}/static/:path*`,
-      destination: `${POSTHOG_ASSETS_HOST}/static/:path*`,
-    },
-    {
-      source: `${POSTHOG_PROXY_PATH}/array/:path*`,
-      destination: `${POSTHOG_ASSETS_HOST}/array/:path*`,
-    },
-    {
-      source: `${POSTHOG_PROXY_PATH}/:path*`,
-      destination: `${POSTHOG_API_HOST}/:path*`,
-    },
-  ];
 }
