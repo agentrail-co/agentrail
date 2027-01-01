@@ -15,9 +15,9 @@ export function findUser(executor: DatabaseExecutor, userId: string) {
 
 /**
  * Holds a user's row still, whatever its status. Taken before the
- * organization, as every flow that locks both does, and shared: the foreign
- * keys that name a user take a key-share lock, which `FOR UPDATE` would block
- * while the writer holds the organization.
+ * organization, as support and the identity provider's events take them, and
+ * shared: the foreign keys that name a user take a key-share lock, which
+ * `FOR UPDATE` would block while the writer holds the organization.
  */
 export function lockUser(executor: DatabaseExecutor, userId: string) {
   return executor

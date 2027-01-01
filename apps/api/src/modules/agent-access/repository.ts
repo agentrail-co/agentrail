@@ -27,7 +27,6 @@ export function lockOrganizationAgentAccess(
     .executeTakeFirst();
 }
 
-/** The caller already holds the organization's row lock. */
 export function setOrganizationAgentAccess(
   executor: DatabaseExecutor,
   input: { orgId: string; enabled: boolean; now: Date },

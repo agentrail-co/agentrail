@@ -12,6 +12,7 @@ import { isExpectedReplayAccessDenial } from '../auth-sync-operations/idempotenc
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import {
   findMemberResponse,
+  keyShareUsers,
   lockActiveOrganization,
   lockMembership,
   updateMembershipRole as persistMembershipRole,
@@ -178,6 +179,9 @@ export async function updateMembershipRole(
     }
     await database.transaction().execute(async (tx) => {
       const changedAt = now();
+      // The new Admin's account too: while it is being disabled, nothing else
+      // would stop the last other Admin from leaving.
+      await keyShareUsers(tx, [current.user_id, identity.userId]);
       await lockActiveOrganization(tx, orgId);
       const changed = await persistMembershipRole(tx, {
         orgId,

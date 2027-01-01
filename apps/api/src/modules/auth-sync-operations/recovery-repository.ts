@@ -77,6 +77,7 @@ export function findMembershipRecoveryContext(
     .select([
       'organization_memberships.id as membershipId',
       'organization_memberships.org_id as orgId',
+      'organization_memberships.user_id as userId',
       'organization_memberships.external_auth_id as externalMembershipId',
       'organization_memberships.role as role',
       'organization_memberships.status as status',
