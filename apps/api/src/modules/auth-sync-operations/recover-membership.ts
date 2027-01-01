@@ -12,6 +12,7 @@ import type {
 import { ExternalAuthAdapterError } from '../../ports/external-auth-error.js';
 import { findMembershipRecoveryContext } from './recovery-repository.js';
 import {
+  keyShareUsers,
   lockMembership,
   updateMembershipRole,
 } from '../memberships/repository.js';
@@ -110,7 +111,15 @@ export async function recoverMembership(
       throw new ExternalAuthAdapterError('contract_mismatch');
     }
   }
+  const { authorityUserId } = operation.attribution;
   await deps.database.transaction().execute(async (tx) => {
+    // Before the organization, as the request that promotes a member does.
+    await keyShareUsers(
+      tx,
+      authorityUserId === null
+        ? [context.userId]
+        : [context.userId, authorityUserId],
+    );
     const organization = retainsDisabledFinalAdmin
       ? await lockOrganization(tx, context.orgId)
       : await lockMembershipOrganization(tx, context.orgId);

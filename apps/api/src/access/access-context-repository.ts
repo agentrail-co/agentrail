@@ -54,7 +54,7 @@ export function lockActiveOrganizationByExternalAuthId(
 
 /**
  * An organization, by its own id, while it is active: the lock a Customer API
- * key's write holds, as a person's write holds it by the WorkOS id.
+ * key's write holds. A person's write holds none.
  */
 export function lockActiveOrganizationById(
   executor: DatabaseExecutor,
@@ -184,12 +184,11 @@ export function findActiveOrganizationAccessById(
  * every insert naming Buildrunner wait behind it, and 206 simulation runs that
  * night turned that into five-second lock timeouts in four jobs.
  *
- * It does not make writers take turns. A person's write already holds its
- * organization's row exclusively (`requireOrganizationForMutation`), which
- * this shared lock waits for; a job's runs take turns through its function's
- * per-workspace concurrency; and writes from different features that must
- * not both act on one read take an advisory lock named for what they share
- * (`lockTopicNames`).
+ * It does not make writers take turns, and nor does a person's write:
+ * `requireOrganizationForMutation` reads the organization without locking it.
+ * A job's runs take turns through its function's per-workspace concurrency,
+ * and writes that must not both act on one read take an advisory lock named
+ * for what they share (`lockTopicNames`, `lockAdminReductions`).
  */
 export async function shareLiveWorkspaceRow(
   executor: DatabaseExecutor,
