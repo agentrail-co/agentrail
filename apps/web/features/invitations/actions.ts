@@ -1,6 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
-import { endSession } from '../../lib/auth/actions';
+import { clearSession } from '../../lib/auth/actions';
 import { routes } from '../../lib/routes';
 import { readInvitation } from './intent.server';
 export async function invitationSignIn() {
@@ -11,7 +11,12 @@ export async function invitationSignUp() {
   if (!(await readInvitation())) redirect(routes.acceptInvitation);
   redirect(routes.signup);
 }
+/**
+ * The browser opens the next page itself (`endSessionFromBrowser`). Once the
+ * invitation's cookie has ended, nobody is signed out for it.
+ */
 export async function invitationChangeAccount() {
-  if (!(await readInvitation())) redirect(routes.acceptInvitation);
-  await endSession();
+  if (!(await readInvitation())) return false;
+  await clearSession();
+  return true;
 }

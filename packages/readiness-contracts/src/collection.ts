@@ -12,6 +12,25 @@ import { agentReadinessSurfaceSchema } from './surfaces.js';
 
 const time = z.iso.datetime({ offset: true });
 
+/**
+ * The most one scan may read. What the checks ask for by its address (the
+ * entry pages, /sitemap.xml, llms.txt and the other root files, the API and
+ * MCP descriptions, the probes, the about, contact, privacy, developers and
+ * pricing pages) is read first and never cut; the crawl of everything else
+ * ends at its pages or its evidence, whichever is first. Reaching the sitemap
+ * addresses does not end it: the pages already found are still read.
+ */
+export const agentReadinessReadLimitsSchema = z
+  .object({
+    /** Pages opened, the entry pages among them. */
+    pages: z.number().int().positive(),
+    /** Evidence recorded, in bytes as stored. */
+    evidenceBytes: z.number().int().positive(),
+    /** Addresses taken from sitemaps. */
+    sitemapUrls: z.number().int().positive(),
+  })
+  .strict();
+
 /** What the worker hands the collector container in `/input/scan.json`. */
 export const agentReadinessCollectorInputSchema = z
   .object({
@@ -21,20 +40,23 @@ export const agentReadinessCollectorInputSchema = z
     /** When the collector stops collecting and writes what it has. */
     deadlineAt: time,
     pageConcurrency: z.number().int().positive(),
+    /** Absent for a scan only its time bounds. */
+    limits: agentReadinessReadLimitsSchema.optional(),
   })
   .strict();
 
-/** How far a collector got: it covered its scope, ran out of budget, or was asked to stop. */
+/** How far a collector got: it covered its scope, ran out of budget, reached a limit on what it reads, or was asked to stop. */
 export const AGENT_READINESS_COVERAGES = [
   'done',
   'budget_ran_out',
+  'limit_reached',
   'stopped',
 ] as const;
 
 /**
  * How far a collector got, written to `/output/coverage.json` when it ends by
- * itself: it covered its scope, its budget ran out, or it was asked to stop. A
- * collector that never wrote it did not end by itself.
+ * itself: it covered its scope, its budget ran out, it reached a limit on what
+ * it reads, or it was asked to stop. A collector that never wrote it did not end by itself.
  */
 export const agentReadinessCollectorCoverageSchema = z
   .object({
@@ -72,6 +94,9 @@ export const agentReadinessCollectorStageSchema = z
   .object({ stage: agentReadinessReadingStepSchema })
   .strict();
 
+export type AgentReadinessReadLimits = z.infer<
+  typeof agentReadinessReadLimitsSchema
+>;
 export type AgentReadinessCollectorInput = z.infer<
   typeof agentReadinessCollectorInputSchema
 >;

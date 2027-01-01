@@ -5,7 +5,8 @@
 
 import type { ColumnType } from 'kysely';
 
-export type AgentReadinessCoverage = 'budget_ran_out' | 'done' | 'stopped';
+export type AgentReadinessCoverage =
+  'budget_ran_out' | 'done' | 'limit_reached' | 'stopped';
 
 export type AgentReadinessScanEnding =
   'failed' | 'finished' | 'interrupted' | 'sign_in_required';

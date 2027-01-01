@@ -3,8 +3,7 @@ import Link from 'next/link';
 import { PagePanel } from '@agentrail/ui/components/page-panel';
 import { Button } from '@agentrail/ui/components/button';
 import { useTransition } from 'react';
-import { unstable_rethrow } from 'next/navigation';
-import { blockSession, retireSession } from '../../lib/auth/session-events';
+import { endSessionFromBrowser } from '../../lib/auth/sign-out';
 import { invitationChangeAccount } from './actions';
 import { useIdentity } from '../../api/context/queries';
 import { commandCopy } from '../../copy/command';
@@ -15,31 +14,23 @@ import { RequestError } from '../../components/feedback/request-error';
 import { CommandFeedback } from '../../components/feedback/command-feedback';
 import { routes } from '../../lib/routes';
 import { invitationCopy as copy } from './copy';
-import { useAcceptInvitation } from './use-accept-invitation';
+import { isRejected, useAcceptInvitation } from './use-accept-invitation';
 // A refusal says why in the API's words; a failure falls back to the
 // default request error.
 function invitationFailure(error: unknown) {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500
+  return error instanceof ApiError &&
+    ((error.status >= 400 && error.status < 500) || isRejected(error))
     ? error.message
     : undefined;
 }
 
 export function AcceptInvitationScreen({ token }: { token: string }) {
   const identity = useIdentity();
-  const { command, pending, accept } = useAcceptInvitation(token);
+  const { command, pending, accept } = useAcceptInvitation();
   const [changingAccount, startAccountChange] = useTransition();
   const recovering = Boolean(command.operation) || command.uncertain;
   const busy = pending || changingAccount;
   const locked = busy || recovering;
-  async function changeAccount() {
-    blockSession();
-    try {
-      await invitationChangeAccount();
-    } catch (error) {
-      unstable_rethrow(error);
-      retireSession();
-    }
-  }
   const failure = invitationFailure(command.error);
   if (identity.isPending && !locked)
     return <PageLoading presentation="summary" label={copy.loadingIdentity} />;
@@ -62,7 +53,7 @@ export function AcceptInvitationScreen({ token }: { token: string }) {
           busy={busy}
           recovering={recovering}
           unavailable={Boolean(failure)}
-          accept={accept}
+          accept={() => accept({ token })}
         />
       }
     >
@@ -79,7 +70,11 @@ export function AcceptInvitationScreen({ token }: { token: string }) {
             variant="link"
             className="h-auto px-0 py-0 text-xs"
             disabled={locked}
-            onClick={() => startAccountChange(changeAccount)}
+            onClick={() =>
+              startAccountChange(() =>
+                endSessionFromBrowser(invitationChangeAccount),
+              )
+            }
           >
             {copy.changeAccount}
           </Button>

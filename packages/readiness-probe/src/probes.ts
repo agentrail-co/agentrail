@@ -152,12 +152,11 @@ export async function collectProbes(
     },
   );
   const collected: Observation[] = [];
+  // One iterator all the workers take from.
+  const left = pending.values();
   const worker = async () => {
-    for (;;) {
-      const next = pending.shift();
-      if (!next) return;
+    for (const next of left)
       collected.push(captured(context, await collectProbe(next, context)));
-    }
   };
   await Promise.all(
     Array.from({ length: Math.max(1, context.pageConcurrency) }, worker),

@@ -1379,7 +1379,7 @@
   {
     "name": "readiness_list_scans",
     "title": "List readiness scans",
-    "description": "Lists the workspace's readiness scans, newest first, with how each was started (scheduled, scan_now, settings_saved). state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out or stopped when the scan ended by itself, else null; surfaces are the URLs it was given. Read one's result with readiness_get_scan.",
+    "description": "Lists the workspace's readiness scans, newest first, with how each was started (scheduled, scan_now, settings_saved). state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out, limit_reached or stopped when the scan ended by itself, else null; surfaces are the URLs it was given. Read one's result with readiness_get_scan.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,

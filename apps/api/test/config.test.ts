@@ -93,6 +93,8 @@ describe('loadConfig', () => {
       sdkSetup: { enabled: false, organizationIds: null },
       // Sign-up as it was: creating an organization asks for no code.
       inviteCodeRequired: false,
+      // Listed leaderboard companies rescan monthly by default.
+      readiness: { leaderboardRescanIntervalDays: 30 },
     });
   });
 

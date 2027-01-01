@@ -15,11 +15,14 @@ import {
 } from '@agentrail/ui/components/table';
 import { Skeleton } from '@agentrail/ui/components/skeleton';
 import { PagePanel } from '@agentrail/ui/components/page-panel';
+import { CommandFeedback } from '../../components/feedback/command-feedback';
 import { RequestError } from '../../components/feedback/request-error';
 import { PageHeader } from '../../components/layout/page-header';
 import { routes } from '../../lib/routes';
 import { usePersonalInvitations } from '../../api/invitations/queries';
+import { commandCopy } from '../../copy/command';
 import { InvitationAction } from './invitation-action';
+import { useAcceptInvitation } from './use-accept-invitation';
 import { invitationCopy as copy } from './copy';
 import { readFailure } from '../../lib/api-error-message';
 
@@ -65,7 +68,7 @@ export function PersonalInvitationsScreen({
   );
   if (presentation === 'page')
     return (
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-4">
         <PageHeader
           title={copy.personalTitle}
           description={
@@ -115,6 +118,15 @@ function InvitationsBody({
 }) {
   const [selected, setSelected] = useState<IncomingInvitation>();
   const [open, setOpen] = useState(false);
+  const [accepting, setAccepting] = useState<IncomingInvitation>();
+  const { command, pending, accept } = useAcceptInvitation();
+  function start(invitation: IncomingInvitation) {
+    setAccepting(invitation);
+    // The control pressed can go away, and the focus with it.
+    void accept({ invitationId: invitation.id }).then(() =>
+      heading.current?.focus(),
+    );
+  }
   return (
     <>
       {identity.isError ? (
@@ -137,14 +149,13 @@ function InvitationsBody({
           <Skeleton className="h-4 w-2/3" />
         </div>
       ) : null}
-      {view.listed ? (
-        <p className="text-[13px] text-pretty text-muted-foreground">
-          {copy.emailOnly}
-        </p>
-      ) : view.empty ? (
-        <p className="text-[13px] text-pretty leading-relaxed text-muted-foreground">
-          {copy.emailOnly}
-        </p>
+      {/* Kept above the rows: a refresh can remove the row being accepted. */}
+      {accepting ? (
+        <AcceptanceFeedback
+          command={command}
+          pending={pending}
+          check={() => start(accepting)}
+        />
       ) : null}
       {/* Someone already inside the shell has access; the entry frame offers
           the way to it. */}
@@ -162,13 +173,19 @@ function InvitationsBody({
                 size="sm"
                 variant="secondary"
                 onClick={() => void query.fetchNextPage()}
-                disabled={query.isFetchingNextPage}
+                // Another page asked for mid-refresh cancels the refresh.
+                disabled={query.isFetching}
               >
                 {copy.more}
               </Button>
             ) : undefined
           }
-          select={(invitation) => {
+          acceptingId={pending ? accepting?.id : undefined}
+          locked={pending || isRecovering(command)}
+          accept={start}
+          decline={(invitation) => {
+            // An earlier refusal is not about this invitation.
+            setAccepting(undefined);
             setSelected(invitation);
             setOpen(true);
           }}
@@ -191,14 +208,58 @@ function InvitationsBody({
   );
 }
 
+type AcceptanceCommand = ReturnType<typeof useAcceptInvitation>['command'];
+
+// Sent, but not yet known to have joined or been refused.
+function isRecovering(command: AcceptanceCommand) {
+  return Boolean(command.operation) || command.uncertain;
+}
+
+function AcceptanceFeedback({
+  command,
+  pending,
+  check,
+}: {
+  command: AcceptanceCommand;
+  pending: boolean;
+  check: () => void;
+}) {
+  return (
+    <CommandFeedback
+      error={command.error}
+      pending={pending || Boolean(command.operation)}
+      pendingMessage={copy.acceptPending}
+      uncertain={command.uncertain}
+      uncertainMessage={copy.acceptUncertain}
+    >
+      {isRecovering(command) && !pending ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="self-start"
+          onClick={check}
+        >
+          {commandCopy.check}
+        </Button>
+      ) : null}
+    </CommandFeedback>
+  );
+}
+
 function PersonalInvitationList({
   invitations,
-  select,
+  acceptingId,
+  locked,
+  accept,
+  decline,
   footer,
 }: {
   footer: React.ReactNode;
   invitations: IncomingInvitation[];
-  select: (invitation: IncomingInvitation) => void;
+  acceptingId: string | undefined;
+  locked: boolean;
+  accept: (invitation: IncomingInvitation) => void;
+  decline: (invitation: IncomingInvitation) => void;
 }) {
   return (
     <Table presentation="people">
@@ -222,14 +283,28 @@ function PersonalInvitationList({
             <TableCell className="text-xs text-muted-foreground tabular-nums">
               {new Date(invitation.expiresAt).toLocaleDateString()}
             </TableCell>
-            <TableCell className="text-right">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => select(invitation)}
-              >
-                {copy.decline}
-              </Button>
+            <TableCell>
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={copy.declineFrom(invitation.organization.name)}
+                  disabled={locked}
+                  onClick={() => decline(invitation)}
+                >
+                  {copy.decline}
+                </Button>
+                <Button
+                  size="sm"
+                  aria-label={copy.acceptFrom(invitation.organization.name)}
+                  disabled={locked}
+                  onClick={() => accept(invitation)}
+                >
+                  {invitation.id === acceptingId
+                    ? commandCopy.processing
+                    : copy.acceptAction}
+                </Button>
+              </div>
             </TableCell>
           </TableRow>
         ))}

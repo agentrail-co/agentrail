@@ -1,9 +1,5 @@
 import { resolve } from 'node:path';
 import type { NextConfig } from 'next';
-import {
-  posthogProjectKey,
-  posthogProxyRewrites,
-} from './lib/analytics/posthog';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -12,7 +8,7 @@ const nextConfig: NextConfig = {
     resolve(import.meta.dirname, '../..'),
   transpilePackages: ['@agentrail/ui', '@agentrail/web-auth'],
   // PostHog ingestion paths end in a slash. Next would otherwise 308 them and
-  // drop the POST body before the `/relay` rewrite runs.
+  // drop the POST body before the `/relay` route runs.
   skipTrailingSlashRedirect: true,
   experimental: {
     staleTimes: {
@@ -28,11 +24,6 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
     ]);
-  },
-  rewrites() {
-    return Promise.resolve({
-      beforeFiles: posthogProjectKey() ? posthogProxyRewrites() : [],
-    });
   },
   headers() {
     return Promise.resolve([

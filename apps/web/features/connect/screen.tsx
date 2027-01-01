@@ -1,7 +1,7 @@
 'use client';
 import { useState, useTransition } from 'react';
-import { unstable_rethrow } from 'next/navigation';
 import type { ConnectRequest } from '@agentrail/contracts';
+import { useSession } from '@agentrail/web-auth';
 import { Button } from '@agentrail/ui/components/button';
 import { Label } from '@agentrail/ui/components/label';
 import { MetaItem, MetaList } from '@agentrail/ui/components/meta-list';
@@ -18,9 +18,10 @@ import { PageLoading } from '../../components/feedback/page-loading';
 import { RequestError } from '../../components/feedback/request-error';
 import { commandCopy } from '../../copy/command';
 import { errorMessage, readFailure } from '../../lib/api-error-message';
-import { blockSession, retireSession } from '../../lib/auth/session-events';
+import { endSessionFromBrowser } from '../../lib/auth/sign-out';
 import { connectChangeAccount, connectSetUp } from './actions';
 import { connectCopy as copy } from './copy';
+import { ConnectSignInPanel } from './sign-in-panel';
 import { useConnectAnswer } from './use-connect-answer';
 
 const ORGANIZATION_LABEL_ID = 'connect-organization-label';
@@ -33,6 +34,10 @@ function onThisComputer(returnHost: string) {
   return address !== null && LOOPBACK_HOSTS.has(address.hostname);
 }
 
+function sessionEnded(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
 /**
  * Approving an MCP host or the CLI: what the app asked for, and the
  * organization it works in. The API
@@ -41,8 +46,13 @@ function onThisComputer(returnHost: string) {
 export function ConnectScreen({ uid }: { uid: string }) {
   // The bootstrap comes first: someone who signed up on the way here has no
   // user record until it runs, and the request read would be refused.
+  const { user } = useSession();
   const identity = useIdentity();
   const request = useConnectRequest(uid, identity.isSuccess);
+  // The session can end while the page is open. Without a person neither read
+  // runs, so the page would load for ever; signing in from here comes back.
+  if (!user || sessionEnded(identity.error) || sessionEnded(request.error))
+    return <ConnectSignInPanel uid={uid} />;
   if (identity.isPending)
     return <PageLoading presentation="summary" label={copy.loading} />;
   if (hasBlockingQueryError(identity))
@@ -104,6 +114,7 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
   const selected =
     choice ?? (selectable.length === 1 ? selectable[0]?.id : undefined);
   const device = request.userCode !== null;
+  if (sessionEnded(answer.error)) return <ConnectSignInPanel uid={uid} />;
   // A sign-in with a code is the CLI's, or an app the sign-in server's own
   // code page has just named as unchecked. Any other app chose its own name.
   const titleBefore = device ? copy.terminalTitleBefore : copy.titleBefore;
@@ -235,15 +246,6 @@ function Approval({ uid, request }: { uid: string; request: ConnectRequest }) {
 function SignedInAs({ uid, locked }: { uid: string; locked: boolean }) {
   const identity = useIdentity();
   const [changing, startChange] = useTransition();
-  async function changeAccount() {
-    blockSession();
-    try {
-      await connectChangeAccount(uid);
-    } catch (error) {
-      unstable_rethrow(error);
-      retireSession();
-    }
-  }
   if (!identity.data) return null;
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -258,7 +260,11 @@ function SignedInAs({ uid, locked }: { uid: string; locked: boolean }) {
         variant="link"
         className="h-auto px-0 py-0 text-xs"
         disabled={locked || changing}
-        onClick={() => startChange(changeAccount)}
+        onClick={() =>
+          startChange(() =>
+            endSessionFromBrowser(() => connectChangeAccount(uid)),
+          )
+        }
       >
         {changing ? commandCopy.processing : copy.changeAccount}
       </Button>

@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname } from 'next/navigation';
-import type { ConversationViewItem, PageContext } from '@agentrail/contracts';
+import {
+  PAGE_CONTEXT_MAX_CHARACTERS,
+  type ConversationViewItem,
+  type PageContext,
+} from '@agentrail/contracts';
 import {
   useConversationChannel,
   type LiveAnswer,
@@ -229,6 +233,7 @@ function ChatStateProvider({ children }: { children: ReactNode }) {
         setUnseen(false);
       }
       const chosen = selection.current;
+      const about = record ?? pageRecord;
       asking.mutate(
         {
           ...(target ? { conversationId: target } : {}),
@@ -240,11 +245,16 @@ function ChatStateProvider({ children }: { children: ReactNode }) {
               onScreen !== null && pageRecord === null,
             ),
             ...pageRange,
-            ...(record !== undefined
-              ? { record }
-              : pageRecord === null
-                ? {}
-                : { record: pageRecord }),
+            // A workflow's title has no limit of its own, and the API refuses
+            // a question whose record has a longer name than this.
+            ...(about === null
+              ? {}
+              : {
+                  record: {
+                    ...about,
+                    name: about.name.slice(0, PAGE_CONTEXT_MAX_CHARACTERS),
+                  },
+                }),
           },
           ...(auto ? { autoApprove: true } : {}),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

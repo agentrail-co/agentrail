@@ -97,6 +97,10 @@ PostgreSQL runtime, migrations, and generated Kysely types.
   through the admin stamp. These use their explicit trusted identity/key
   because no tenant selector exists and must not become generic selector-based
   access paths.
+  One count names the organization and leaves the workspace out: Ask
+  Agentrail's question limits are a person's across the organization, so
+  `questionCounts` filters by `org_id` and that person's own user id, and
+  returns two counts and a time.
 - Transactions are short. No external HTTP or long-running computation while
   holding one.
 - Repositories expose explicit lifecycle mutations with an expected current

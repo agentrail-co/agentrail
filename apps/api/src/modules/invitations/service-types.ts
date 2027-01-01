@@ -37,6 +37,8 @@ export interface InvitationServiceDependencies {
     | 'listMemberships'
     | 'revokeInvitation'
   >;
+  /** Records a provider's refusal the caller is answered without. */
+  reportFailure: (error: Error) => void;
   notifier?: InvitationNotifier;
   operations?: AuthSyncOperationLifecycle;
   audits?: AuditWriter;
@@ -127,6 +129,11 @@ export interface InvitationService {
   accept(
     identity: IdentityContext,
     request: InvitationAcceptanceRequest,
+    idempotencyKey: string,
+  ): Promise<InvitationAcceptOutcome>;
+  acceptPending(
+    identity: IdentityContext,
+    invitationId: string,
     idempotencyKey: string,
   ): Promise<InvitationAcceptOutcome>;
   decline(

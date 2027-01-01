@@ -31,6 +31,7 @@ import { ExecutionTable } from './execution-table';
 import { ActiveFilters, ExecutionFilterSheet } from './execution-filter-sheet';
 import {
   executionFilterParams,
+  executionListSearch,
   hasExecutionFilters,
   readExecutionFilters,
 } from './filters';
@@ -183,6 +184,7 @@ export function ExecutionsPanel() {
             <TableFrame>
               <ExecutionTable
                 executions={loaded.data.items}
+                listSearch={executionListSearch(params)}
                 readAt={list.dataUpdatedAt}
                 loading={false}
               />

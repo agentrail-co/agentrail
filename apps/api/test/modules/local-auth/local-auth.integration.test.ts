@@ -382,6 +382,10 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
         expect(issued.statusCode, issued.body).toBe(201);
         const invitation = sent.find((item) => item.kind === 'invitation');
         expect(invitation?.to).toBe('member@example.com');
+        // The one page that reads the token out of the address.
+        expect(invitation?.url).toContain(
+          `${WEB_ORIGIN}/invitations/open?invitation_token=`,
+        );
         const invitationToken = tokenIn(
           invitation?.url ?? '',
           'invitation_token',
@@ -538,6 +542,12 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
           .where('organization_invitations.email', '=', 'second@example.com')
           .executeTakeFirstOrThrow();
         await directory.acceptInvitation(secondRow.external_auth_id ?? '');
+        // Its time runs out before recovery does its work.
+        await runtime.db
+          .updateTable('organization_invitations')
+          .set({ status: 'expired' })
+          .where('id', '=', secondRow.id)
+          .execute();
         const crashedAt = new Date(Date.now() - 60_000);
         const operation = await runtime.db
           .insertInto('auth_sync_operations')
@@ -845,6 +855,160 @@ describe('Core sign-in (AUTH_PROVIDER=local)', () => {
         expect(confidential.json()).toMatchObject({
           error: 'invalid_client_metadata',
         });
+      } finally {
+        await app.close();
+      }
+    });
+  }, 60_000);
+});
+
+/** One browser on the code page: the cookies it keeps and what it sends. */
+function codePageBrowser(app: App) {
+  const cookies = new Map<string, { path: string; value: string }>();
+  return async (url: string, form?: Record<string, string>) => {
+    const { pathname } = new URL(url, `https://${MCP_HOST}`);
+    const response = await app.inject({
+      method: form ? 'POST' : 'GET',
+      url,
+      headers: {
+        host: MCP_HOST,
+        'x-forwarded-proto': 'https',
+        accept: 'text/html',
+        cookie: [...cookies]
+          .filter(([, { path }]) => pathname.startsWith(path))
+          .map(([name, { value }]) => `${name}=${value}`)
+          .join('; '),
+        ...(form
+          ? { 'content-type': 'application/x-www-form-urlencoded' }
+          : {}),
+      },
+      ...(form ? { payload: new URLSearchParams(form).toString() } : {}),
+    });
+    for (const { name, value, path = '/' } of response.cookies as {
+      name: string;
+      value: string;
+      path?: string;
+    }[])
+      cookies.set(name, { path, value });
+    return {
+      status: response.statusCode,
+      type: response.headers['content-type'],
+      location: response.headers.location,
+      body: response.body,
+      xsrf: /name="xsrf" value="(\w+)"/u.exec(response.body)?.[1] ?? '',
+    };
+  };
+}
+
+describe('the code page', () => {
+  async function startDeviceSignIn(app: App) {
+    const started = await app.inject({
+      method: 'POST',
+      url: '/oauth/device_authorization',
+      headers: {
+        host: MCP_HOST,
+        'x-forwarded-proto': 'https',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      payload: new URLSearchParams({
+        client_id: 'agentrail-cli',
+        resource: `https://${MCP_HOST}/mcp`,
+      }).toString(),
+    });
+    expect(started.statusCode, started.body).toBe(200);
+    const { user_code: code } = started.json<{ user_code: string }>();
+    return { code, link: `/device?user_code=${code}` };
+  }
+
+  // Fails if someone drops the way back to a waiting approval: the library
+  // takes a confirmed code for used, so pressing Continue twice or opening the
+  // link again says the code does not exist while the terminal waits. Also
+  // fails if someone sends any other browser with the code to that approval.
+  it('leads the browser that confirmed a code back to its approval, and no other', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const app = await localApp(runtime, [], [], {
+        MCP_RESOURCE: `https://${MCP_HOST}/mcp`,
+      });
+      try {
+        const { code, link } = await startDeviceSignIn(app);
+        const browser = codePageBrowser(app);
+        const { xsrf } = await browser(link);
+        const confirm = { xsrf, user_code: code, confirm: 'yes' };
+        const confirmed = await browser('/device', confirm);
+        expect(confirmed.location).toMatch(/^\/oauth\/interaction\//u);
+
+        for (const again of [
+          await browser('/device', confirm),
+          await browser(link),
+          await browser(`/device?user_code=${code.toLowerCase()}`),
+        ]) {
+          expect(again).toMatchObject({
+            status: 303,
+            location: confirmed.location,
+          });
+        }
+
+        const other = codePageBrowser(app);
+        const opened = await other(link);
+        const refused = await other('/device', {
+          xsrf: opened.xsrf,
+          user_code: code,
+        });
+        expect(refused.location).toBeUndefined();
+        expect(refused.body).toContain('That code has already been used.');
+      } finally {
+        await app.close();
+      }
+    });
+  }, 60_000);
+
+  // Fails if someone lets the library save a session it never stored, which
+  // answers 500 to a browser without its cookie; shows one message for every
+  // way the page ends; leaves the limit's refusal as JSON in the browser; or
+  // takes the form from someone who opens the page to type a code.
+  it('says how a sign-in ended, and never fails for a browser without cookies', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const app = await localApp(runtime, [], [], {
+        MCP_RESOURCE: `https://${MCP_HOST}/mcp`,
+      });
+      try {
+        const finished = await codePageBrowser(app)('/device/ended');
+        expect(finished.status).toBe(400);
+        expect(finished.body).toContain('has finished or expired');
+
+        const { code, link } = await startDeviceSignIn(app);
+        const stale = await codePageBrowser(app)('/device', {
+          xsrf: 'gone',
+          user_code: code,
+        });
+        expect(stale.status).toBe(400);
+        expect(stale.body).toContain('href="/device"');
+        const typing = codePageBrowser(app);
+        const entry = await typing('/device');
+        const found = await typing('/device', {
+          xsrf: entry.xsrf,
+          user_code: code,
+        });
+        expect(found.body).toContain('with this code?');
+
+        const browser = codePageBrowser(app);
+        const { xsrf } = await browser(link);
+        const cancelled = await browser('/device', {
+          xsrf,
+          user_code: code,
+          confirm: 'yes',
+          abort: 'yes',
+        });
+        expect(cancelled.body).toContain('Sign-in cancelled.');
+
+        let last = cancelled;
+        for (let post = 0; post < 10 && last.status !== 429; post += 1)
+          last = await browser('/device', { xsrf, user_code: code });
+        expect(last).toMatchObject({
+          status: 429,
+          type: 'text/html; charset=utf-8',
+        });
+        expect(last.body).toContain('Wait 10 minutes');
       } finally {
         await app.close();
       }

@@ -13,6 +13,8 @@ src/index.ts             the public entry
 src/collect.ts           collectSite: one scan into memory, the bundle scoreScan reads
 src/audit.ts             four stages: essentials (entry pages every way, MCP handshake), root files and metadata, the probes, then pages
 src/crawl.ts             the in-scope crawl, pages in parallel; obeys the robots group the User-Agent policy names
+src/read-allowance.ts    how much a scan with limits has read, against the most it may
+src/work-queue.ts        what is left to read, best first; adding and taking never walk the queue
 src/http-client.ts       every HTTP request: fetch, redirects by hand, the User-Agent it sends
 src/binary-sniff.ts      WHATWG resource-header binary sniffing for untyped page responses
 src/probes.ts            the read-only probes (GET and OPTIONS only): API calls, sign-in hints, NLWeb, ACP, agent_auth, sign-up paths, MCP App view pages
@@ -60,10 +62,14 @@ src/errors.ts            the probe's errors; a SiteFailureError is recorded agai
 - The probes change nothing on a site: only `GET` and `OPTIONS`, no
   credentials and no body, and MCP's read methods. A probe the method
   describes as a write (ACP's confirming POST) is never sent.
-- No limits on how much a scan reads: the time budget and the per-request
-  timeouts are the only bounds (`BodyRead` in `src/http-client.ts` says
-  what a URL is read for). Parsing keeps only the limits the product chose.
-  Adding a cap is a product decision.
+- Nothing a site can make long is walked once per item: while the probe
+  sorts or parses, neither the deadline nor the stop signal is seen, and the
+  caller kills a scan that does not end. Index it (`WorkQueue`, a `Map`).
+- Without `limits`, only the time budget and the per-request timeouts bound
+  what a scan reads (`BodyRead` in `src/http-client.ts` says what a URL is
+  read for). `limits` (`src/read-allowance.ts`) end the crawl of the pages,
+  never the stages before it; the caller chooses them. Parsing keeps only the
+  limits the product chose. Adding a cap, or a value, is a product decision.
 - `src/protocols/mcp.ts` is bound to its specification sources in
   the readiness engine's `src/specifications/lock.json`: changing it
   changes its hash there.
