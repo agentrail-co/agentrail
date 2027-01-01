@@ -15,6 +15,59 @@ export function lockActiveOrganization(
     .executeTakeFirst();
 }
 
+/**
+ * Makes one organization's removals, demotions and departures go one after
+ * another until the transaction ends. Each counts the Admins that are left,
+ * so two at once would each count the other's and leave none. An advisory
+ * lock, not `for update` on `organizations`: every write and job in the
+ * organization would wait on that.
+ */
+export async function lockAdminReductions(
+  executor: DatabaseExecutor,
+  orgId: string,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`admin-reductions:${orgId}`}, 0))`.execute(
+    executor,
+  );
+}
+
+/**
+ * Waits for a change that disables one of these people, and holds off a new
+ * one until the transaction ends. Taken before the organization, as support
+ * and the identity provider's events take them: the other way round, the two
+ * could deadlock.
+ */
+export async function keyShareUsers(
+  executor: DatabaseExecutor,
+  userIds: readonly string[],
+): Promise<void> {
+  await executor
+    .selectFrom('users')
+    .select('id')
+    .where('id', 'in', userIds)
+    .orderBy('id')
+    .forKeyShare()
+    .execute();
+}
+
+/**
+ * Waits for a change that holds the organization `for update` while it counts
+ * Admins: support or the identity provider ending an Admin's access. It is
+ * the lock a foreign key check takes, so it holds up no more than an insert
+ * that names the organization does.
+ */
+export async function keyShareOrganization(
+  executor: DatabaseExecutor,
+  orgId: string,
+): Promise<void> {
+  await executor
+    .selectFrom('organizations')
+    .select('id')
+    .where('id', '=', orgId)
+    .forKeyShare()
+    .execute();
+}
+
 export function lockMembership(
   executor: DatabaseExecutor,
   input: { orgId: string; membershipId: string },

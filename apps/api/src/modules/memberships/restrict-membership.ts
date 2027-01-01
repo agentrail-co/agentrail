@@ -6,6 +6,7 @@ import type {
 
 import type { IdentityContext } from '../../access/access-context-service.js';
 import { isExpectedReplayAccessDenial } from '../auth-sync-operations/idempotency-replay.js';
+import type { AuthSyncOperation } from '../auth-sync-operations/operation-lifecycle.js';
 import { classifyExternalAuthMutationError } from '../auth-sync-operations/provider-error-policy.js';
 import { encodeTimestampIdCursor } from '../../domain/keyset-cursor.js';
 import { buildStatusChange } from '../../domain/lifecycle-fields.js';
@@ -21,7 +22,10 @@ import {
   findDefaultContext,
   findMemberResponse,
   findMembershipByUser,
+  keyShareOrganization,
+  keyShareUsers,
   listContextWorkspaces,
+  lockAdminReductions,
   lockMembership,
   updateMembershipRole,
 } from './repository.js';
@@ -105,6 +109,22 @@ async function deriveNextContext(
   };
 }
 
+/** What a repeated request gets: only the operation, once its access ended. */
+async function replayResponse(
+  context: MembershipWorkflowContext,
+  input: RestrictMembershipInput,
+  replay: AuthSyncOperation,
+): Promise<OrganizationMembershipMutationResponse | AuthSyncOperationResponse> {
+  if (input.mode === 'leave') return redactedMembershipOperation(replay);
+  try {
+    await context.authorizeAdmin(input.identity, input.orgId);
+  } catch (error) {
+    if (!isExpectedReplayAccessDenial(error)) throw error;
+    return redactedMembershipOperation(replay);
+  }
+  return membershipMutationResponse(context, input.membershipId, replay);
+}
+
 async function restrictMembership(
   context: MembershipWorkflowContext,
   input: RestrictMembershipInput,
@@ -123,7 +143,7 @@ async function restrictMembership(
   } = context;
   const action =
     input.mode === 'demote' ? 'membership_demote' : 'membership_deactivate';
-  const replay = await operations.findReplay(database, {
+  const request = {
     orgId: input.orgId,
     action,
     resourceType: MEMBERSHIP_RESOURCE,
@@ -134,22 +154,14 @@ async function restrictMembership(
       membershipId: input.membershipId,
       mode: input.mode,
     }),
+  } as const;
+  const earlier = await operations.findReplay(database, {
+    ...request,
     leaseToken: 'replay-probe',
     leaseExpiresAt: now(),
     now: now(),
   });
-  if (replay) {
-    if (input.mode === 'leave') {
-      return redactedMembershipOperation(replay);
-    }
-    try {
-      await context.authorizeAdmin(input.identity, input.orgId);
-    } catch (error) {
-      if (!isExpectedReplayAccessDenial(error)) throw error;
-      return redactedMembershipOperation(replay);
-    }
-    return membershipMutationResponse(context, input.membershipId, replay);
-  }
+  if (earlier) return replayResponse(context, input, earlier);
   if (input.mode !== 'leave') {
     await context.authorizeAdmin(input.identity, input.orgId);
   } else {
@@ -161,7 +173,20 @@ async function restrictMembership(
   }
   const owner = createLease();
   const reserved = await database.transaction().execute(async (tx) => {
+    await lockAdminReductions(tx, input.orgId);
+    await keyShareUsers(tx, [input.identity.userId]);
+    await keyShareOrganization(tx, input.orgId);
     const changedAt = now();
+    const operationInput = {
+      ...request,
+      leaseToken: owner.token,
+      leaseExpiresAt: owner.expiresAt,
+      now: changedAt,
+    };
+    // Before the access check: the same request, sent twice at once, may have
+    // just ended this person's own access.
+    const replay = await operations.findReplay(tx, operationInput);
+    if (replay) return { kind: 'replayed' as const, operation: replay };
     const access = await context.accessContext.requireOrganizationForMutation(
       tx,
       input.identity.principal,
@@ -173,23 +198,6 @@ async function restrictMembership(
       membershipId: input.membershipId,
     });
     if (!target) throw recordNotFound('member');
-    const operationInput = {
-      orgId: input.orgId,
-      action,
-      resourceType: MEMBERSHIP_RESOURCE,
-      resourceId: target.id,
-      attribution: input.identity.attribution,
-      idempotencyKey: input.idempotencyKey,
-      requestHash: hashMembershipRequest({
-        membershipId: target.id,
-        mode: input.mode,
-      }),
-      leaseToken: owner.token,
-      leaseExpiresAt: owner.expiresAt,
-      now: changedAt,
-    } as const;
-    const replay = await operations.findReplay(tx, operationInput);
-    if (replay) return { target, operation: replay };
     if (target.status !== 'active') throw recordNotFound('member');
     if (input.mode === 'leave' && target.user_id !== input.identity.userId) {
       throw recordNotFound('member');
@@ -251,14 +259,10 @@ async function restrictMembership(
           : { previousStatus: 'active', nextStatus: 'inactive' },
       correlationId: operation.id,
     });
-    return { target, operation };
+    return { kind: 'reserved' as const, target, operation };
   });
-  if (reserved.operation.status === 'succeeded') {
-    return membershipMutationResponse(
-      context,
-      input.membershipId,
-      reserved.operation,
-    );
+  if (reserved.kind === 'replayed') {
+    return replayResponse(context, input, reserved.operation);
   }
   let operation = await markStarted(reserved.operation, owner.token);
   try {

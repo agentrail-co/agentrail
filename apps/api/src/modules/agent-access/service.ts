@@ -165,7 +165,6 @@ export function createAgentAccessService(
 
     set(identity, orgId, input) {
       return db.transaction().execute(async (tx) => {
-        // Locks the organization's row: a concurrent switch waits its turn.
         const access = accessContextService.requireAdmin(
           await accessContextService.requireOrganizationForMutation(
             tx,

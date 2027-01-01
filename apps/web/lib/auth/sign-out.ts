@@ -22,6 +22,8 @@ export async function endSessionFromBrowser(end: () => Promise<boolean>) {
   } catch (error) {
     // A sign-out that another site finishes redirects there itself.
     unstable_rethrow(error);
+    // The page it opens cannot say why; the browser's error reporting can.
+    reportError(error);
     // Not `retireSession`: an app's approval would only open again, still
     // signed in, and say nothing of the failure.
     window.location.replace(routes.authError);
