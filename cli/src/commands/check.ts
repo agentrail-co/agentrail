@@ -32,6 +32,7 @@ import {
   type BaselineComparison,
 } from '../check/baseline.js';
 import { fixPrompt } from '../check/fix-prompt.js';
+import { renderJUnit } from '../check/junit.js';
 import {
   buildReport,
   colors,
@@ -57,7 +58,7 @@ export interface CheckIo {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-const FORMATS = ['table', 'json', 'markdown'] as const;
+const FORMATS = ['table', 'json', 'markdown', 'junit'] as const;
 type Format = (typeof FORMATS)[number];
 
 const DEFAULT_TIMEOUT_SECONDS = 120;
@@ -78,7 +79,7 @@ Options:
   --emulate-agents      Ask as named AI agents (ChatGPT-User and others) too,
                         to test how robots.txt rules and WAFs treat them.
                         Default: requests say Agentrail-Readiness/<version>.
-  --format <format>     table (default), json, or markdown.
+  --format <format>     table (default), json, markdown, or junit.
   --fail-below <n>      Exit 1 when the score is below n (0-100). Default 0.
   --baseline <path>     Compare with an earlier --format json report: show
                         the score change and the checks newly falling short
@@ -446,6 +447,9 @@ async function check(io: CheckIo, argv: readonly string[]): Promise<ExitCode> {
         break;
       case 'markdown':
         io.stdout.write(renderMarkdown(report, extras));
+        break;
+      case 'junit':
+        io.stdout.write(renderJUnit(report, extras));
         break;
       case 'table':
         io.stdout.write(

@@ -59,6 +59,20 @@ npx agentrail-cli check http://localhost:3000 --fix-prompt-only | pbcopy
 
 `--docs` and `--api` add a site's other surfaces, `--format markdown` writes
 a GitHub Job Summary, and `--fail-below <n>` fails CI under a score.
+
+For CI systems with JUnit test reporting (such as GitLab CI, Jenkins, and
+Buildkite), save an XML report and configure the CI runner to publish it:
+
+```sh
+npx agentrail-cli check http://localhost:3000 --format junit > readiness.xml
+```
+
+The report groups checks by readiness layer. Counted checks that fall short
+(including warnings) are failures; uncounted checks, including emerging
+checks, are skipped with reasons. Suite properties include the local profile
+and coverage. JUnit failures do not change the CLI exit-code policy:
+`--fail-below` and `--baseline` still control whether the scan exits 1.
+Use `--json-file` alongside JUnit to retain the JSON artifact for baselines.
 `agentrail check --help` lists every option. In GitHub Actions, use the
 [Agentrail Readiness Action](https://github.com/agentrail-co/agentrail/tree/main/action#readme).
 

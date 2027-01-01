@@ -111,7 +111,7 @@ npx agentrail-cli check http://127.0.0.1:4321 --fix-prompt-only
 --docs <url>          Also read your docs site (a second surface).
 --api <url>           Also read your app or API origin (the "app" surface).
 --emulate-agents      Ask as named AI agents (ChatGPT-User and others) too.
---format <format>     table (default), json, or markdown.
+--format <format>     table (default), json, markdown, or junit.
 --fail-below <n>      Exit 1 when the score is below n (0-100). Default 0.
 --baseline <path>     Compare with an earlier --format json report; exit 1 on regression.
 --fix-prompt          Append a template-rendered fix-steps prompt for a coding agent.
