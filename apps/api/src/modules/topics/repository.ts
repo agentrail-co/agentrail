@@ -131,8 +131,7 @@ export function insertTopic(
  * the transaction ends: research's product topics and generation's topics
  * both create a topic only when no live topic has its name in any case, and
  * nothing in the table refuses a second one, so two of them reading at once
- * would both create it. A person's write needs no part in it: it holds the
- * organization's row exclusively, which both of those wait for.
+ * would both create it. A topic a person creates does not take it.
  */
 export async function lockTopicNames(
   executor: DatabaseExecutor,

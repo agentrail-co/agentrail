@@ -33,8 +33,9 @@ export async function lockAdminReductions(
 
 /**
  * Waits for a change that disables one of these people, and holds off a new
- * one until the transaction ends. Taken before the organization, as every
- * flow that locks both does.
+ * one until the transaction ends. Taken before the organization, as support
+ * and the identity provider's events take them: the other way round, the two
+ * could deadlock.
  */
 export async function keyShareUsers(
   executor: DatabaseExecutor,

@@ -164,12 +164,6 @@ async function restrictMembership(
   if (earlier) return replayResponse(context, input, earlier);
   if (input.mode !== 'leave') {
     await context.authorizeAdmin(input.identity, input.orgId);
-  } else {
-    await context.accessContext.requireOrganization(
-      database,
-      input.identity.principal,
-      input.orgId,
-    );
   }
   const owner = createLease();
   const reserved = await database.transaction().execute(async (tx) => {

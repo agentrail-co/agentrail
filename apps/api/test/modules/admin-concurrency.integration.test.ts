@@ -253,7 +253,7 @@ async function withTwoAdmins(
 }
 
 describe('last-admin concurrency', () => {
-  it('rechecks admin authority under the mutation lock before issuing an invitation', async () => {
+  it('rechecks admin authority inside the transaction before issuing an invitation', async () => {
     await withApiDatabaseTestFixture(async ({ runtime }) => {
       const graph = await insertActiveOrganizationGraph(runtime.db, {
         userExternalAuthId: 'external-stale-admin',

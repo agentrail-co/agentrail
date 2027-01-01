@@ -14,7 +14,7 @@ import type { DatabaseExecutor } from '@agentrail/db';
  * pause holding the workspace and a write holding the organization could wait
  * on each other until PostgreSQL cancelled one. The organization's key-share
  * lock is the one that foreign key takes anyway, so it waits only for a
- * person's exclusive organization lock.
+ * change that locks the organization exclusively.
  *
  * The workspace row is held for an update of its pause, which is not a key:
  * that lock still makes a schedule tick (which shares the row) wait for the
