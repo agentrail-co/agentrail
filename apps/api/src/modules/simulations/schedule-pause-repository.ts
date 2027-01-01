@@ -8,10 +8,10 @@ import type { DatabaseExecutor } from '@agentrail/db';
 
 /**
  * The live workspace and its pause, locked until the transaction ends, its
- * organization first. The schedule and every person's write lock the
- * organization and then the workspace; the pause's audit fact needs a lock on
- * the organization too, for its foreign key. Taken the other way round, a
- * pause holding the workspace and a write holding the organization could wait
+ * organization first. A change that locks both, as a Customer API key's write
+ * does, locks the organization and then the workspace; the pause's audit fact
+ * needs a lock on the organization too, for its foreign key. Taken the other
+ * way round, a pause holding the workspace and a write holding the organization could wait
  * on each other until PostgreSQL cancelled one. The organization's key-share
  * lock is the one that foreign key takes anyway, so it waits only for a
  * change that locks the organization exclusively.

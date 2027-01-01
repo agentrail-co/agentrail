@@ -53,7 +53,8 @@ export async function keyShareUsers(
 /**
  * Waits for a change that holds the organization `for update` while it counts
  * Admins: support or the identity provider ending an Admin's access. It is
- * the lock a foreign key check takes, so writes and jobs are not held up.
+ * the lock a foreign key check takes, so it holds up no more than an insert
+ * that names the organization does.
  */
 export async function keyShareOrganization(
   executor: DatabaseExecutor,

@@ -54,7 +54,7 @@ export function lockActiveOrganizationByExternalAuthId(
 
 /**
  * An organization, by its own id, while it is active: the lock a Customer API
- * key's write holds. A person's write holds none.
+ * key's write holds. The access check of a person's write takes none.
  */
 export function lockActiveOrganizationById(
   executor: DatabaseExecutor,
