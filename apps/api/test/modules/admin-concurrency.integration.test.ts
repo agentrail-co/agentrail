@@ -63,19 +63,17 @@ async function settledOrWaiting(
   db: Db,
   request: Promise<unknown>,
 ): Promise<'settled' | 'waiting'> {
-  let settled = false;
-  const end = () => {
-    settled = true;
-  };
-  request.then(end, end);
+  const settled = () => 'settled' as const;
+  const ended = request.then(settled, settled);
   for (;;) {
+    if ((await Promise.race([ended, sleep(10)])) === 'settled') {
+      return 'settled';
+    }
     const { rows } = await sql<{ n: number }>`
       select count(*)::int as n from pg_stat_activity
       where datname = current_database() and wait_event_type = 'Lock'
     `.execute(db);
-    if (settled) return 'settled';
     if (rows[0]!.n > 0) return 'waiting';
-    await sleep(10);
   }
 }
 
@@ -192,18 +190,20 @@ async function withTwoAdmins(
         },
       });
       const second = { user, membership };
-      const answer = async (
+      const answer = (
         externalMembershipId: string,
         change: Pick<ExternalAuthMembership, 'role' | 'status'>,
-      ) => ({
-        externalAuthId: externalMembershipId,
-        externalOrgId: graph.organization.external_auth_id!,
-        externalUserId: [graph, second].find(
-          (admin) => admin.membership.external_auth_id === externalMembershipId,
-        )!.user.external_auth_id,
-        updatedAt: NOW,
-        ...change,
-      });
+      ) =>
+        Promise.resolve({
+          externalAuthId: externalMembershipId,
+          externalOrgId: graph.organization.external_auth_id!,
+          externalUserId: [graph, second].find(
+            (admin) =>
+              admin.membership.external_auth_id === externalMembershipId,
+          )!.user.external_auth_id,
+          updatedAt: NOW,
+          ...change,
+        });
       await run({
         db,
         graph,
