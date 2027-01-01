@@ -59,6 +59,7 @@ describe('signOutFromBrowser', () => {
       reloads: 1,
       opened: [],
       told: 0,
+      reported: [],
     },
     {
       when: 'failed',
@@ -66,11 +67,14 @@ describe('signOutFromBrowser', () => {
       reloads: 0,
       opened: [['/auth/error']],
       told: 1,
+      reported: [[new Error('the API did not answer')]],
     },
   ])('opens a new document when ending the session $when', async (row) => {
     const replace = vi.fn();
     const reload = vi.fn();
     vi.stubGlobal('location', { pathname: '/connect', replace, reload });
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
     const postMessage = vi.fn();
     vi.stubGlobal(
       'BroadcastChannel',
@@ -85,5 +89,6 @@ describe('signOutFromBrowser', () => {
     expect(reload).toHaveBeenCalledTimes(row.reloads);
     expect(replace.mock.calls).toEqual(row.opened);
     expect(postMessage).toHaveBeenCalledTimes(row.told);
+    expect(reported.mock.calls).toEqual(row.reported);
   });
 });
