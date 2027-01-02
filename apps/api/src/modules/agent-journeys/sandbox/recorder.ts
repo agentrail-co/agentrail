@@ -32,6 +32,7 @@ import { Agent as HttpsAgent } from 'node:https';
  * `ANTHROPIC_API_KEY` (read by Claude Code itself).
  */
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -330,6 +331,35 @@ proxy.onRequest((ctx, callback) => {
   });
   callback();
 });
+
+interface Certificate {
+  readonly validity: { readonly notBefore: Date; notAfter: Date };
+  sign: (...input: unknown[]) => void;
+}
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+/**
+ * http-mitm-proxy dates a certificate from yesterday and ends it today, in the
+ * year after yesterday's. On 1 January that is this same moment, so every
+ * certificate it makes that day has expired when it is written, and every
+ * secure connection through the proxy fails. 1.1.0 is its newest version, so
+ * the end is set here, as each certificate is signed: a year from its start.
+ * `docker-sandbox/credential-gateway.ts` does the same: this file is uploaded
+ * alone, so it cannot share the code.
+ */
+const { pki } = createRequire(
+  createRequire(import.meta.url).resolve('http-mitm-proxy'),
+)('node-forge') as { pki: { createCertificate: () => Certificate } };
+const createCertificate = pki.createCertificate;
+pki.createCertificate = () => {
+  const certificate = createCertificate();
+  const sign = certificate.sign;
+  certificate.sign = (...input) => {
+    const { validity } = certificate;
+    validity.notAfter = new Date(validity.notBefore.getTime() + YEAR_MS);
+    sign(...input);
+  };
+  return certificate;
+};
 
 const upstream = process.env.AGENTRAIL_SANDBOX_UPSTREAM;
 const upstreamAgents = upstream

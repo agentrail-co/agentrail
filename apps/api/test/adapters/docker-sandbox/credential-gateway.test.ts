@@ -1,5 +1,10 @@
-import { get } from 'node:http';
-import { expect, it } from 'vitest';
+import { X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { get, request } from 'node:http';
+import type { Socket } from 'node:net';
+import { connect } from 'node:tls';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   credentialHeaders,
   startCredentialGateway,
@@ -12,6 +17,10 @@ const rules = [
     headers: { 'x-api-key': 'synthetic-test-secret' },
   },
 ];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it('adds a credential only to the configured HTTPS host and path subtree', () => {
   expect(
@@ -44,6 +53,48 @@ it('rejects use of a sandbox gateway without its disposable proxy identity', asy
       }).once('error', reject);
     });
     expect(status).toBe(407);
+  } finally {
+    await gateway.close();
+  }
+});
+
+// Fails if someone takes out the end date the gateway sets, leaving the
+// library's own: a certificate made on 1 January has then already expired.
+it('makes certificates that outlast the day on 1 January', async () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  const gateway = await startCredentialGateway({
+    rules,
+    bindHost: '127.0.0.1',
+    sandboxHost: '127.0.0.1',
+  });
+  try {
+    const proxy = new URL(gateway.proxyUrl);
+    const tunnel = request({
+      host: proxy.hostname,
+      port: proxy.port,
+      method: 'CONNECT',
+      path: 'example.com:443',
+      headers: {
+        'proxy-authorization': `Basic ${Buffer.from(`${proxy.username}:${proxy.password}`).toString('base64')}`,
+      },
+    }).end();
+    const [, socket] = (await once(tunnel, 'connect')) as [unknown, Socket];
+    // Only the dates are read: TLS checks them against the machine's own
+    // clock, which the test does not move.
+    const secure = connect({
+      socket,
+      servername: 'example.com',
+      rejectUnauthorized: false,
+    });
+    await once(secure, 'secureConnect');
+    const site = secure.getPeerX509Certificate();
+    secure.destroy();
+
+    const root = new X509Certificate(await readFile(gateway.caFile));
+    const tomorrow = now.getTime() + 24 * 60 * 60 * 1000;
+    expect(root.validToDate.getTime()).toBeGreaterThan(tomorrow);
+    expect(site?.validToDate.getTime()).toBeGreaterThan(tomorrow);
   } finally {
     await gateway.close();
   }

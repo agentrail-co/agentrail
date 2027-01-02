@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -37,16 +39,31 @@ const RECORDER = fileURLToPath(
 /**
  * The stand-in agent: Claude Code's line shapes, one of them a progress line
  * that is not a step, and one fetch through `HTTP_PROXY`, each a moment
- * apart, as a real run's are.
+ * apart, as a real run's are. It first opens a secure connection through the
+ * proxy, as every model call does, and closes it: the proxy answers that
+ * itself, so no site is reached.
  */
 const FAKE_CLAUDE = `#!/usr/bin/env node
 const http = require('node:http');
+const tls = require('node:tls');
 const proxy = new URL(process.env.HTTP_PROXY);
 const page = new URL(process.env.TEST_PAGE_URL);
 const say = (line) => process.stdout.write(JSON.stringify(line) + '\\n');
 say({ type: 'system', subtype: 'init', claude_code_version: '0.0.0-test', model: process.argv[process.argv.indexOf('--model') + 1] });
 const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+const secure = () => new Promise((resolve, reject) => {
+  http.request({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: 'example.com:443' })
+    .on('error', reject)
+    .on('connect', (_response, socket) => {
+      const connection = tls.connect({ socket, servername: 'example.com', rejectUnauthorized: false }, () => {
+        connection.destroy();
+        resolve();
+      }).on('error', reject);
+    })
+    .end();
+});
 (async () => {
+await secure();
 await pause();
 say({ type: 'system', subtype: 'thinking_tokens', estimated_tokens: 42 });
 await pause();
@@ -88,8 +105,28 @@ function listen(server: Server): Promise<number> {
   });
 }
 
-/** Runs the recorder once with the stand-in agent fetching `pageUrl`. */
-async function record(pageUrl: string): Promise<{
+/** Node's arguments for a process whose `Date` starts at `now`. */
+function clockAt(now: Date | undefined): string[] {
+  if (now === undefined) return [];
+  const moved = `const moved = ${String(now.getTime())} - Date.now();
+    globalThis.Date = class extends Date {
+      constructor(...given) {
+        if (given.length === 0) super(Date.now());
+        else super(...given);
+      }
+      static now() { return super.now() + moved; }
+    };`;
+  return ['--import', `data:text/javascript,${encodeURIComponent(moved)}`];
+}
+
+/**
+ * Runs the recorder once with the stand-in agent fetching `pageUrl`, its clock
+ * started at `now` when one is given.
+ */
+async function record(
+  pageUrl: string,
+  now?: Date,
+): Promise<{
   readonly exitCode: number | null;
   readonly reports: JourneyRecord[];
 }> {
@@ -113,7 +150,7 @@ async function record(pageUrl: string): Promise<{
   chmodSync(join(bin, 'claude'), 0o755);
 
   const exitCode = await new Promise<number | null>((resolve) => {
-    const recorder = spawn(process.execPath, [RECORDER], {
+    const recorder = spawn(process.execPath, [...clockAt(now), RECORDER], {
       cwd: workDir,
       env: {
         PATH: `${bin}:${process.env.PATH ?? ''}`,
@@ -183,6 +220,30 @@ describe('the journey recorder', () => {
         .filter((line) => line.stream === 'stdout')
         .map((line) => (JSON.parse(line.line) as { type: string }).type),
     ).toEqual(['system', 'system', 'assistant', 'user', 'result']);
+  }, 30_000);
+
+  // Fails if someone takes out the end date the recorder sets, leaving the
+  // library's own: a certificate made on 1 January has then already expired,
+  // and the agent reaches neither the model nor a site.
+  it('makes certificates that outlast the day on 1 January', async () => {
+    const now = new Date('2027-01-01T12:00:00Z');
+    const pagePort = await listen(
+      createServer((_request, response) => response.end('ok')),
+    );
+    const { exitCode } = await record(
+      `http://127.0.0.1:${String(pagePort)}/`,
+      now,
+    );
+
+    expect(exitCode).toBe(0);
+    for (const name of ['ca', 'example.com']) {
+      const certificate = new X509Certificate(
+        readFileSync(join(workDir ?? '', 'proxy-ca', 'certs', `${name}.pem`)),
+      );
+      expect(certificate.validToDate.getTime(), name).toBeGreaterThan(
+        now.getTime() + 24 * 60 * 60 * 1000,
+      );
+    }
   }, 30_000);
 
   // Fails if someone writes the error's own text (an address, a port, zlib's
