@@ -57,6 +57,10 @@ npx agentrail-cli check http://localhost:3000 --baseline baseline.json
 npx agentrail-cli check http://localhost:3000 --fix-prompt-only | pbcopy
 ```
 
+On Windows PowerShell, `--json-file baseline.json` writes the baseline
+directly as UTF-8 regardless of the shell's output encoding. Existing
+baseline files saved with a UTF-8 or UTF-16 byte-order mark are also accepted.
+
 `--docs` and `--api` add a site's other surfaces, `--format markdown` writes
 a GitHub Job Summary, and `--fail-below <n>` fails CI under a score.
 `agentrail check --help` lists every option. In GitHub Actions, use the

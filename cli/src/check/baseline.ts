@@ -70,9 +70,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /** The report in `path`, or a BaselineError naming what is wrong with it. */
 export async function readBaseline(path: string): Promise<Baseline> {
-  let text: string;
+  let bytes: Buffer;
   try {
-    text = await readFile(path, 'utf8');
+    bytes = await readFile(path);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (
@@ -86,6 +86,25 @@ export async function readBaseline(path: string): Promise<Baseline> {
       code === 'EINVAL'
     )
       throw new BaselineError(`it could not be read (${code})`);
+    throw error;
+  }
+  // Windows PowerShell 5.1 redirects stdout as UTF-16LE with a BOM.
+  // Accept BOM-marked UTF-16 and UTF-8 (with or without a BOM), without
+  // guessing an encoding or silently replacing malformed byte sequences.
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8';
+  let text: string;
+  try {
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch (error) {
+    if (error instanceof TypeError)
+      throw new BaselineError(
+        'it is not valid UTF-8 or BOM-marked UTF-16 JSON. Use --json-file to write a baseline directly',
+      );
     throw error;
   }
   let value: unknown;
