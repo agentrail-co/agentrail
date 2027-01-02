@@ -126,3 +126,161 @@ it("names Chrome's page failures and throws Chrome's own", () => {
   );
   expect(() => browserReason(closed, c)).toThrow(closed);
 });
+
+it('decodes response bodies from BOM, Content-Type charset, or HTML meta and keeps robots.txt and JSON UTF-8', async () => {
+  const ascii = (value: string) => [...value].map((c) => c.charCodeAt(0));
+  const netFor = (
+    routes: Record<
+      string,
+      { bytes: Uint8Array; type: string; status?: number }
+    >,
+  ): Network => ({
+    fetch: (input) => {
+      const target =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const route = routes[target];
+      if (!route)
+        return Promise.resolve(new Response('not found', { status: 404 }));
+      return Promise.resolve(
+        new Response(new Uint8Array(route.bytes), {
+          status: route.status ?? 200,
+          headers: { 'content-type': route.type },
+        }),
+      );
+    },
+    lookup: () => Promise.resolve(['93.184.215.14']),
+    dnsServer: { address: '127.0.0.1', port: 9 },
+  });
+
+  const latin1 = Uint8Array.from([
+    ...ascii('<html><body><h1>Caf'),
+    0xe9,
+    ...ascii('</h1></body></html>'),
+  ]);
+  const utf16le = Uint8Array.from([
+    0xff,
+    0xfe,
+    ...ascii('<html><body><h1>Hi</h1></body></html>').flatMap((c) => [c, 0]),
+  ]);
+  const metaCharset = Uint8Array.from([
+    ...ascii(
+      '<!-- <meta charset="utf-8"> --><meta charset="iso-8859-1"><p>Caf',
+    ),
+    0xe9,
+    ...ascii('</p>'),
+  ]);
+  const httpEquivMeta = Uint8Array.from([
+    ...ascii(
+      '<html><head><meta content="text/html; charset=iso-8859-1" http-equiv="Content-Type"></head><body>Caf',
+    ),
+    0xe9,
+    ...ascii('</body></html>'),
+  ]);
+  const utf8WithBom = Uint8Array.from([
+    0xef,
+    0xbb,
+    0xbf,
+    ...new TextEncoder().encode('<p>Café</p>'),
+  ]);
+  const unknownCharset = latin1;
+  const robotsBytes = new TextEncoder().encode('User-agent: *\nAllow: /café\n');
+  const jsonBytes = new TextEncoder().encode('{"name":"Café"}');
+
+  const network = netFor({
+    'https://example.com/latin1': {
+      bytes: latin1,
+      type: 'text/html; charset=iso-8859-1',
+    },
+    'https://example.com/page-read': {
+      bytes: latin1,
+      type: 'text/html; charset=iso-8859-1',
+    },
+    'https://example.com/utf16': {
+      bytes: utf16le,
+      type: 'text/html; charset=utf-16le',
+    },
+    'https://example.com/bom-wins': {
+      bytes: utf8WithBom,
+      type: 'text/html; charset=iso-8859-1',
+    },
+    'https://example.com/meta': {
+      bytes: metaCharset,
+      type: 'text/html',
+    },
+    'https://example.com/meta-http-equiv': {
+      bytes: httpEquivMeta,
+      type: 'text/html',
+    },
+    'https://example.com/unknown-header-with-meta': {
+      bytes: metaCharset,
+      type: 'text/html; charset=not-a-real-charset',
+    },
+    'https://example.com/unknown-fallback': {
+      bytes: unknownCharset,
+      type: 'text/html; charset=not-a-real-charset',
+    },
+    'https://example.com/error-latin1': {
+      bytes: latin1,
+      type: 'text/html; charset=iso-8859-1',
+      status: 500,
+    },
+    'https://example.com/robots.txt': {
+      bytes: robotsBytes,
+      type: 'text/plain; charset=iso-8859-1',
+    },
+    'https://example.com/data.json': {
+      bytes: jsonBytes,
+      type: 'application/json; charset=iso-8859-1',
+    },
+  });
+
+  const get = (url: string, read?: 'page') =>
+    collectHttp(
+      {
+        url,
+        method: 'GET',
+        accept: 'text/html',
+        surfaceIds: ['website'],
+        ...(read ? { read } : {}),
+      },
+      context(network),
+    );
+
+  expect((await get('https://example.com/latin1')).response.text).toBe(
+    '<html><body><h1>Café</h1></body></html>',
+  );
+  expect(
+    (await get('https://example.com/page-read', 'page')).response.text,
+  ).toBe('<html><body><h1>Café</h1></body></html>');
+  expect((await get('https://example.com/utf16')).response.text).toBe(
+    '<html><body><h1>Hi</h1></body></html>',
+  );
+  expect((await get('https://example.com/bom-wins')).response.text).toBe(
+    '<p>Café</p>',
+  );
+  expect((await get('https://example.com/meta')).response.text).toContain(
+    '<p>Café</p>',
+  );
+  expect(
+    (await get('https://example.com/meta-http-equiv')).response.text,
+  ).toContain('Café');
+  expect(
+    (await get('https://example.com/unknown-header-with-meta')).response.text,
+  ).toContain('<p>Café</p>');
+  expect(
+    (await get('https://example.com/unknown-fallback')).response.text,
+  ).toBe('<html><body><h1>Caf\uFFFD</h1></body></html>');
+  expect((await get('https://example.com/error-latin1')).response.text).toBe(
+    '<html><body><h1>Café</h1></body></html>',
+  );
+  expect((await get('https://example.com/robots.txt')).response.text).toBe(
+    'User-agent: *\nAllow: /café\n',
+  );
+  expect((await get('https://example.com/data.json')).response.text).toBe(
+    '{"name":"Café"}',
+  );
+});
