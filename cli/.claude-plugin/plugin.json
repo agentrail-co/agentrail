@@ -1,6 +1,6 @@
 {
   "name": "agentrail",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Use Agentrail — the open-source Agent Experience (AX) platform — from Claude Code: run coding-agent simulations, inspect agent journeys and MCP/API tool analytics, and review agent feedback against self-hosted Core or Agentrail Cloud.",
   "author": {
     "name": "Agentrail"

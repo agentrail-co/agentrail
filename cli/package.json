@@ -1,6 +1,6 @@
 {
   "name": "agentrail-cli",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "CLI for Agentrail, the open-source Agent Experience (AX) platform: run coding-agent simulations, inspect agent journeys and MCP/API tool analytics, review agent feedback, and run local site checks.",
   "license": "Apache-2.0",
   "repository": {
