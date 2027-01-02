@@ -72,7 +72,7 @@ export function mediaType(observation: Observation): string {
 }
 /**
  * Records of what the scan never read: a link out of its scope, one robots.txt
- * refuses, a page its budget cut off, a link that led to a download rather
+ * refuses, a page its budget or a limit cut off, a link that led to a download rather
  * than a page (`readsAsDocument`), whose body the collector does not read, or
  * a skill archive read only for its digest (which the Agent Skills index
  * check alone compares). They count neither way.
@@ -81,6 +81,7 @@ export const notReachedReasons: readonly string[] = [
   'destination.out_of_scope',
   'destination.robots_disallowed',
   'collection.deadline_exhausted',
+  'collection.limit_exhausted',
   COLLECTION_REASON.NOT_A_PAGE,
   COLLECTION_REASON.DIGEST_ONLY,
 ];

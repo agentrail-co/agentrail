@@ -100,6 +100,8 @@ export function inspectReferences(
   value: unknown,
   o: Observation,
   bundle?: Pick<CaptureBundle, 'observations'>,
+  /** Files already parsed, for a caller that inspects many descriptions. */
+  parsedFiles = new WeakMap<Observation, ReturnType<typeof document>>(),
 ): ReferenceInspection {
   const version = openapiVersion(value);
   if (!version)
@@ -119,22 +121,35 @@ export function inspectReferences(
   const documents = new Map<string, ReferenceDocument>([
     [o.finalUrl, { value, observation: o }],
   ]);
+  // Why a file cannot be used (never read, or not a document), found once
+  // however often the description refers to it.
+  const unusable = new Map<string, string>();
   function issue(next: string) {
     if (!reason || next.includes('invalid')) reason = next;
   }
   function load(url: string): ReferenceDocument | undefined {
     const cached = documents.get(url);
     if (cached) return cached;
+    const known = unusable.get(url);
+    if (known !== undefined) {
+      issue(known);
+      return;
+    }
+    const refuse = (next: string) => {
+      unusable.set(url, next);
+      issue(next);
+    };
     const captured = bundle?.observations.find(
       (x) => x.finalUrl === url || x.requestedUrl === url,
     );
     if (!captured) {
-      issue('openapi.reference_unobserved');
+      refuse('openapi.reference_unobserved');
       return;
     }
-    const parsed = document(captured, true);
+    const parsed = parsedFiles.get(captured) ?? document(captured, true);
+    parsedFiles.set(captured, parsed);
     if (parsed.reason) {
-      issue(parsed.reason);
+      refuse(parsed.reason);
       return;
     }
     const doc = { value: parsed.value, observation: captured };

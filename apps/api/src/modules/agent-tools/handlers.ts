@@ -30,7 +30,6 @@ import {
   offsetOf,
   required,
   result,
-  UNTRUSTED_NOTICE,
   workspaceResolver,
   type AgentToolServices,
   type ToolHandler,
@@ -82,11 +81,7 @@ export function createToolHandlers(
         await workspaceOf(context, input),
         paging(input),
       );
-      return result(
-        `${countOf(page.items, 'plugin')}.${nextPage(page)}`,
-        page,
-        true,
-      );
+      return result(`${countOf(page.items, 'plugin')}.${nextPage(page)}`, page);
     },
     async evaluations_list_journey_attempts(context, input) {
       const view = await services.performance.journey(
@@ -100,7 +95,6 @@ export function createToolHandlers(
       return result(
         `Observed attempts in this journey.${nextPage(view)}`,
         view,
-        true,
       );
     },
     async evaluations_get_workflow_performance(context, input) {
@@ -121,7 +115,6 @@ export function createToolHandlers(
       return result(
         `Observed workflow performance.${nextPage(view.attempts)}`,
         view,
-        true,
       );
     },
     async evaluations_get_plugin_performance(context, input) {
@@ -141,7 +134,6 @@ export function createToolHandlers(
       return result(
         `Plugin participation across observed attempts.${nextPage(view.attempts)}`,
         view,
-        true,
       );
     },
     async evaluations_get_workflow_attempt(context, input) {
@@ -156,7 +148,6 @@ export function createToolHandlers(
       return result(
         `Attempt evidence and current journey membership.${nextPage(view.evidence)}`,
         view,
-        true,
       );
     },
     async evaluations_get_plugin(context, input) {
@@ -164,11 +155,7 @@ export function createToolHandlers(
         workspaceId: await workspaceOf(context, input),
         pluginId: required(input, 'pluginId'),
       });
-      return result(
-        'Plugin identity and configured deployments.',
-        plugin,
-        true,
-      );
+      return result('Plugin identity and configured deployments.', plugin);
     },
     async evaluations_get_plugin_usage(context, input) {
       const usage = await services.connectorUsage.read(context, {
@@ -188,9 +175,8 @@ export function createToolHandlers(
       const inspectionId = field<string>(input, 'inspectionId');
       if (inspectionId !== undefined)
         return result(
-          'One submission check. ' + UNTRUSTED_NOTICE,
+          'One submission check.',
           await services.inspections.get(context, { ...params, inspectionId }),
-          true,
         );
       const page = await services.inspections.list(
         context,
@@ -198,9 +184,8 @@ export function createToolHandlers(
         paging(input),
       );
       return result(
-        `${countOf(page.items, 'submission check')}, newest first.${nextPage(page)} ${UNTRUSTED_NOTICE}`,
+        `${countOf(page.items, 'submission check')}, newest first.${nextPage(page)}`,
         page,
-        true,
       );
     },
     async evaluations_get_workflow_tracking(context, input) {
@@ -219,7 +204,6 @@ export function createToolHandlers(
       return result(
         `Production tracking configuration.${nextPage(namespaces)}`,
         { tracking, namespaces },
-        true,
       );
     },
     async simulations_compare_executions(context, input) {
@@ -231,10 +215,8 @@ export function createToolHandlers(
         ),
       );
       return result(
-        'Run-ending comparisons with shared scenario coverage. Finished does not mean task success. ' +
-          UNTRUSTED_NOTICE,
+        'Run-ending comparisons with shared scenario coverage. Finished does not mean task success.',
         comparison,
-        true,
       );
     },
     async simulations_get_competitor_comparison(context, input) {
@@ -248,11 +230,7 @@ export function createToolHandlers(
           ),
         ),
       );
-      return result(
-        'Simulation competitor comparison. ' + UNTRUSTED_NOTICE,
-        report,
-        true,
-      );
+      return result('Simulation competitor comparison.', report);
     },
     async simulations_get_analytics(context, input) {
       const workspaceId = await workspaceOf(context, input);
@@ -281,10 +259,8 @@ export function createToolHandlers(
             }),
       ]);
       return result(
-        'Simulation analytics with scenario weighting, pooled counts and eligibility. ' +
-          UNTRUSTED_NOTICE,
+        'Simulation analytics with scenario weighting, pooled counts and eligibility.',
         { context: contextData, report, efficiency, places },
-        true,
       );
     },
     async simulations_list_analytics_runs(context, input) {
@@ -312,9 +288,8 @@ export function createToolHandlers(
         ),
       );
       return result(
-        `${countOf(page.items, 'reason quote')}.${nextPage(page)} ${UNTRUSTED_NOTICE}`,
+        `${countOf(page.items, 'reason quote')}.${nextPage(page)}`,
         page,
-        true,
       );
     },
     async organizations_list(context, input) {
@@ -377,7 +352,6 @@ export function createToolHandlers(
       return result(
         `${countOf(page.items, 'recommendation')}.${nextPage(page)}`,
         page,
-        true,
       );
     },
     async simulations_get_recommendation(context, input) {
@@ -387,11 +361,7 @@ export function createToolHandlers(
           await workspaceOf(context, input),
           required(input, 'recommendationId'),
         );
-        return result(
-          'The recommendation and the runs behind it. ' + UNTRUSTED_NOTICE,
-          detail,
-          true,
-        );
+        return result('The recommendation and the runs behind it.', detail);
       } catch (failure) {
         if (failure instanceof NotFoundError) return error(failure.message);
         throw failure;
@@ -410,7 +380,6 @@ export function createToolHandlers(
       return result(
         `${countOf(page.items, 'PR check')}.${nextPage(page)}`,
         page,
-        true,
       );
     },
     async simulations_get_pr_check(context, input) {
@@ -421,10 +390,8 @@ export function createToolHandlers(
           required(input, 'checkId'),
         );
         return result(
-          'The PR check, what changed and each entry of its check file. ' +
-            UNTRUSTED_NOTICE,
+          'The PR check, what changed and each entry of its check file.',
           detail,
-          true,
         );
       } catch (failure) {
         if (failure instanceof NotFoundError) return error(failure.message);
@@ -441,7 +408,6 @@ export function createToolHandlers(
         return result(
           `The drafted agentrail.yml for ${draft.repository}.`,
           draft,
-          true,
         );
       } catch (failure) {
         if (failure instanceof NotFoundError) return error(failure.message);
@@ -467,11 +433,10 @@ export function createToolHandlers(
           field<string>(input, 'brandVaultVersionId'),
         ),
       ]);
-      return result(
-        `${countOf(page.items, 'workflow')}.${nextPage(page)}`,
-        { ...page, options },
-        true,
-      );
+      return result(`${countOf(page.items, 'workflow')}.${nextPage(page)}`, {
+        ...page,
+        options,
+      });
     },
     async evaluations_get_workflow(context, input) {
       const workflow = await services.workflows.get(context, {
@@ -481,7 +446,6 @@ export function createToolHandlers(
       return result(
         'Workflow definition, asks and its last attempt.',
         workflow,
-        true,
       );
     },
     async evaluations_get_workflow_last_attempt(context, input) {
@@ -494,7 +458,6 @@ export function createToolHandlers(
           ? 'No attempt at this job has a result yet.'
           : "The last attempt's steps and how it ended.",
         read,
-        true,
       );
     },
     async topics_list(context, input) {
@@ -647,15 +610,11 @@ export function createToolHandlers(
       ) {
         return noSuchRun(input);
       }
-      return result(
-        `Simulation run ${scope.runId}. ${UNTRUSTED_NOTICE}`,
-        {
-          run: header.value,
-          attempts: attempts.value,
-          results: judgments.value,
-        },
-        true,
-      );
+      return result(`Simulation run ${scope.runId}.`, {
+        run: header.value,
+        attempts: attempts.value,
+        results: judgments.value,
+      });
     },
     async simulations_summarize_runs(context, input) {
       const workspaceId = await workspaceOf(context, input);
@@ -711,9 +670,8 @@ export function createToolHandlers(
         if (live.kind === 'not_found') return noSuchRun(input);
         if (live.kind === 'read' && live.value.status === 'running') {
           return result(
-            `${countOf(live.value.rows, 'log row')} so far; the run is still going. ${UNTRUSTED_NOTICE}`,
+            `${countOf(live.value.rows, 'log row')} so far; the run is still going.`,
             live.value,
-            true,
           );
         }
       }
@@ -728,9 +686,8 @@ export function createToolHandlers(
         });
       }
       return result(
-        `${countOf(outcome.value.rows, 'log row')} of ${String(outcome.value.total)}. ${UNTRUSTED_NOTICE}`,
+        `${countOf(outcome.value.rows, 'log row')} of ${String(outcome.value.total)}.`,
         outcome.value,
-        true,
       );
     },
     async simulations_get_network(context, input) {
@@ -753,9 +710,8 @@ export function createToolHandlers(
         });
       }
       return result(
-        `${countOf(outcome.value.rows, 'network row')} of ${String(outcome.value.total)}. ${UNTRUSTED_NOTICE}`,
+        `${countOf(outcome.value.rows, 'network row')} of ${String(outcome.value.total)}.`,
         outcome.value,
-        true,
       );
     },
     async simulations_get_journey(context, input) {
@@ -773,9 +729,8 @@ export function createToolHandlers(
         `${countOf(
           outcome.value.stages.filter((stage) => stage.state === 'reached'),
           'stage',
-        )} reached, over ${String(outcome.value.steps)} steps as shown. ${UNTRUSTED_NOTICE}`,
+        )} reached, over ${String(outcome.value.steps)} steps as shown.`,
         outcome.value,
-        true,
       );
     },
     async simulations_get_changes(context, input) {
@@ -797,9 +752,8 @@ export function createToolHandlers(
         const to = from + outcome.value.text.length;
         const nextCursor = outcome.value.more ? String(to) : null;
         return result(
-          `Characters ${String(from)} to ${String(to)} of the diff of ${path}.${nextCursor ? ' More remain: pass the returned nextCursor as cursor to read on.' : ''} ${UNTRUSTED_NOTICE}`,
+          `Characters ${String(from)} to ${String(to)} of the diff of ${path}.${nextCursor ? ' More remain: pass the returned nextCursor as cursor to read on.' : ''}`,
           { path, diff: outcome.value.text, nextCursor },
-          true,
         );
       }
       const outcome = await simulations.read.diff(scope);
@@ -811,9 +765,8 @@ export function createToolHandlers(
         });
       }
       return result(
-        `${countOf(outcome.value, 'changed file')}. Pass path for one file's diff. ${UNTRUSTED_NOTICE}`,
+        `${countOf(outcome.value, 'changed file')}. Pass path for one file's diff.`,
         { files: outcome.value },
-        true,
       );
     },
     async simulations_list_files(context, input) {
@@ -832,13 +785,12 @@ export function createToolHandlers(
       const { files, more, undeterminedReason } = outcome.value;
       const nextCursor = more ? String(from + files.length) : null;
       return result(
-        `${countOf(files, 'file')} of the run's repository, from the ${String(from)}th in the archive's order.${nextCursor ? ' More remain: pass the returned nextCursor as cursor for the next page.' : ''} ${UNTRUSTED_NOTICE}`,
+        `${countOf(files, 'file')} of the run's repository, from the ${String(from)}th in the archive's order.${nextCursor ? ' More remain: pass the returned nextCursor as cursor for the next page.' : ''}`,
         {
           files,
           nextCursor,
           ...(undeterminedReason === undefined ? {} : { undeterminedReason }),
         },
-        true,
       );
     },
   };

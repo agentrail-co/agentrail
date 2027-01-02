@@ -1,13 +1,18 @@
 import type { ReadinessCheckQuestion } from '@agentrail/contracts';
 
+import { xmlText } from '../../domain/xml-text.js';
 import type { ClefQuestion } from '../../ports/clef.js';
 
 /**
- * The closed questions some readiness checks are judged by, worded as they
- * were measured on the captured sites with a published verdict (2026-10-11):
- * Clef matched 4 of 4 for linked docs and 3 of 4 for a developer portal,
- * as many as Claude Haiku 5.5 did, at a lower cost. A change of wording is a
- * new version: the id and version are stored with every answer.
+ * The closed questions some readiness checks are judged by. Version 1 of
+ * `public-api-docs` and `developer-portal` was measured on the captured sites
+ * with a published verdict (2026-10-11). Version 2 of `public-api-docs` reads
+ * the homepage's real links alone, and version 2 of `onboarding-signals` reads
+ * the full homepage evidence with site values escaped for XML tags.
+ * `developer-portal` stays at version 1, on the full evidence as the site
+ * wrote it: on links alone, a site that gives out keys by email passed.
+ * A change of wording or input is a new version: the id and version are stored
+ * with every answer.
  */
 export const CHECK_QUESTIONS_SYSTEM =
   'You judge one closed question about a website for an AI-agent readiness scan. You read the evidence an AI agent fetched from the site and answer only from it.';
@@ -23,7 +28,7 @@ export interface CheckQuestion {
 export const CHECK_QUESTIONS = {
   'public-api-docs': {
     id: 'public-api-docs',
-    version: 1,
+    version: 2,
     question: {
       type: 'noul',
       instructions:
@@ -45,7 +50,7 @@ export const CHECK_QUESTIONS = {
   // fails onboarding when it finds none of these described.
   'onboarding-signals': {
     id: 'onboarding-signals',
-    version: 1,
+    version: 2,
     question: {
       type: 'noul',
       instructions:
@@ -56,9 +61,10 @@ export const CHECK_QUESTIONS = {
 } as const satisfies Record<ReadinessCheckQuestion, CheckQuestion>;
 
 /**
- * What Clef reads: the system line, then the homepage evidence (the site
- * facts' format) as one document, as measured.
+ * What Clef reads: the system line, then the homepage evidence as one
+ * document. Callers escape the evidence's fields with `xmlText` themselves, so
+ * section separators stay readable; `developer-portal` alone does not.
  */
 export function checkQuestionState(site: string, input: string): string {
-  return `${CHECK_QUESTIONS_SYSTEM}\n\n<document>\n<source>homepage of ${site}</source>\n<document_content>\n${input}\n</document_content>\n</document>`;
+  return `${CHECK_QUESTIONS_SYSTEM}\n\n<document>\n<source>homepage of ${xmlText(site)}</source>\n<document_content>\n${input}\n</document_content>\n</document>`;
 }

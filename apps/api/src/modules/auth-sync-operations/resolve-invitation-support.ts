@@ -4,6 +4,7 @@ import {
   lockActiveOrganization,
   lockInvitation,
   markInvitationFailed,
+  SUPPORT_INVITATION_REVOKED_ALL,
 } from '../invitations/repository.js';
 import { INVITATION_EVIDENCE_MATCH_WINDOW_MS } from '../invitations/expiry-policy.js';
 import {
@@ -253,7 +254,7 @@ export async function applyResolveInvitation(
     }
     const errorCode =
       inputApply.command.resolution === 'revoke-all'
-        ? 'SUPPORT_INVITATION_REVOKED_ALL'
+        ? SUPPORT_INVITATION_REVOKED_ALL
         : 'SUPPORT_INVITATION_PROVEN_NONE';
     if (claimed.status === 'failed' || claimed.status === 'succeeded') {
       throw new SupportCommandError(

@@ -27,7 +27,17 @@ export function resumeSession() {
   window.dispatchEvent(new Event(sessionResumedEvent));
 }
 
-export function retireSession() {
+/**
+ * Leaves a page whose session changed. An app's approval opens again instead:
+ * it works in no current organization, and it asks someone signed out to sign
+ * in and brings them back, where leaving would lose it while the app waits.
+ */
+export function leaveSession(destination: string) {
   blockSession();
-  window.location.replace(routes.authError);
+  if (window.location.pathname === routes.connectPage) window.location.reload();
+  else window.location.replace(destination);
+}
+
+export function retireSession() {
+  leaveSession(routes.authError);
 }

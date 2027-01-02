@@ -1,7 +1,7 @@
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 
-import { DatabaseUnavailableError } from '@agentrail/db';
+import { DatabaseUnavailableError, isPostgresDriverError } from '@agentrail/db';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 
@@ -68,6 +68,19 @@ async function bodyOf(request: FastifyRequest, bytes: Buffer): Promise<Buffer> {
   }
 }
 
+/**
+ * Whether the same export would be stored if it were sent again: the database
+ * was unavailable, a wait for a lock ran out (`55P03`), or a deadlock was
+ * broken by ending this transaction (`40P01`).
+ */
+function isPassing(error: unknown, translated: unknown): boolean {
+  return (
+    translated instanceof DatabaseUnavailableError ||
+    (isPostgresDriverError(error) &&
+      (error.code === '55P03' || error.code === '40P01'))
+  );
+}
+
 /** A machine-only OTLP protocol boundary, separate from normal API envelopes. */
 export const journeyOtlpRoutes: FastifyPluginAsync<
   JourneyIngestRoutesOptions
@@ -83,7 +96,7 @@ export const journeyOtlpRoutes: FastifyPluginAsync<
 ) => {
   const sources = new WeakMap<FastifyRequest, AuthenticatedIngestSource>();
   const messages = new WeakMap<FastifyRequest, string>();
-  const unavailable = new WeakSet<FastifyRequest>();
+  const passing = new WeakSet<FastifyRequest>();
   const parentErrorHandler = app.errorHandler;
 
   app.addHook('onRequest', async (request) => {
@@ -104,7 +117,7 @@ export const journeyOtlpRoutes: FastifyPluginAsync<
 
   app.setErrorHandler((error, request, reply) => {
     let adapted = translateDatabaseError(error);
-    if (adapted instanceof DatabaseUnavailableError) unavailable.add(request);
+    if (isPassing(error, adapted)) passing.add(request);
     if (error instanceof ConflictError)
       adapted = new ValidationError(error.message, { cause: error });
     else if (error instanceof ZodError || error instanceof OtlpDecodingError)
@@ -125,8 +138,9 @@ export const journeyOtlpRoutes: FastifyPluginAsync<
       return;
     }
     const encoding = encodingOf(request);
-    // OTLP retries 503, while the normal API represents unavailability as 500.
-    if (reply.statusCode === 500 && unavailable.has(request)) reply.code(503);
+    // An OTLP exporter sends a 503 again and drops the export on the 409 or
+    // 500 the normal API answers these failures with.
+    if (passing.has(request)) reply.code(503);
     const message =
       messages.get(request) ??
       (reply.statusCode >= 500

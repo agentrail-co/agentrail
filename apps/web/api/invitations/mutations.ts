@@ -14,6 +14,7 @@ import {
   acceptInvitation,
   getInvitationLink,
   type InvitationAction,
+  type InvitationToAccept,
 } from './requests';
 export function useCreateInvitationMutation(orgId: string) {
   const { execute, ...state } = useCommand('until-terminal');
@@ -59,9 +60,17 @@ export function useChangeInvitationMutation(
 }
 export function useAcceptInvitationMutation() {
   const { execute, ...state } = useCommand();
+  const cache = useQueryClient();
   return {
     ...state,
-    submit: (token: string) => acceptInvitation(execute, token),
+    submit: async (invitation: InvitationToAccept) => {
+      const result = await acceptInvitation(execute, invitation);
+      // An invitation that was refused may be gone: expired, revoked or
+      // replaced. The list says which are still open.
+      if (!result)
+        void cache.invalidateQueries({ queryKey: invitationKeys.personal });
+      return result;
+    },
   };
 }
 
@@ -76,4 +85,4 @@ export function useInvitationLinkMutation(orgId: string) {
   });
 }
 
-export type { InvitationAction } from './requests';
+export type { InvitationAction, InvitationToAccept } from './requests';

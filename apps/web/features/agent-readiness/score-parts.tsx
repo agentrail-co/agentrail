@@ -279,6 +279,7 @@ export function LayerBar({
 const coverageDot = {
   done: 'bg-[var(--dot-success)]',
   budget_ran_out: 'bg-[var(--dot-warning)]',
+  limit_reached: 'bg-[var(--dot-warning)]',
   stopped: 'bg-[var(--dot-warning)]',
 } as const satisfies Record<AgentReadinessCoverage, string>;
 

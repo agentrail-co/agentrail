@@ -114,6 +114,12 @@ describe('the names a user agent gives', () => {
     // A product named in words, its version on the last.
     ['Visual Studio Code/1.146.0', ['VS Code', 'harness', '1.146.0']],
     ['goose/1.59.1', ['Goose', 'harness', '1.59.1']],
+    ['opencode/latest/2.6.7/cli', ['OpenCode', 'harness', 'latest/2.6.7/cli']],
+    ['antigravity-client/1.6.4', ['Antigravity', 'harness', '1.6.4']],
+    [
+      'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OpenCode-User/1.0',
+      ['OpenCode', 'fetcher', '1.0'],
+    ],
     [
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-Agent/1.0) Chrome/154.0.0.0 Safari/537.36',
       ['Claude Agent', 'harness', '1.0'],
@@ -250,6 +256,7 @@ describe('the names an MCP client and an OAuth client give', () => {
     ['gemini-cli-mcp-client', 'Gemini CLI'],
     ['Visual Studio Code - Insiders', 'VS Code'],
     ['codex', 'Codex'],
+    ['Cursor', 'Cursor'],
     ['openclaw-bundle-mcp', 'OpenClaw'],
     ['openclaw-node-host', 'OpenClaw'],
     ['hermes-agent', 'Hermes Agent'],

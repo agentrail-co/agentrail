@@ -5,7 +5,6 @@ export const invitationCopy = {
   personalDescription: 'Invitations to join other organizations.',
   empty: 'No invitations to display',
   personalEmpty: 'You have no pending invitations',
-  emailOnly: 'Accept using the invitation link sent to your email.',
   email: 'Email address',
   emailPlaceholder: 'name@example.com',
   role: 'Role',
@@ -47,6 +46,11 @@ export const invitationCopy = {
   revoke: 'Revoke',
   revokeInvite: 'Revoke invite',
   decline: 'Decline',
+  acceptAction: 'Accept',
+  acceptFrom: (organization: string) =>
+    `Accept invitation from ${organization}`,
+  declineFrom: (organization: string) =>
+    `Decline invitation from ${organization}`,
   confirm: 'Confirm',
   resendTitle: 'Resend this invitation?',
   resendDescription: 'The previous invitation link will no longer work.',

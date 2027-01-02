@@ -59,7 +59,7 @@ export interface ScanJourneys {
    * A waiting featured journey beside a scheduled scan or an operator's
    * rescan, for each of these companies with no featured journey anyone may
    * see (decided 2026-11-03): so every company on the board gets one, while a
-   * company that has one starts no other on each weekly scan.
+   * company that has one starts no other on each scheduled scan.
    */
   queueIfNoneShown(
     tx: DatabaseExecutor,

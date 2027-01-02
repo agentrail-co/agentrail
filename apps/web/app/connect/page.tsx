@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
 import { withSession } from '@edition/auth-adapter';
-import { Button } from '@agentrail/ui/components/button';
 import { PagePanel } from '@agentrail/ui/components/page-panel';
 import { EntryLayout } from '../../components/layout/entry-layout';
-import { authCopy } from '../../features/auth/copy';
-import { connectSignIn, connectSignUp } from '../../features/connect/actions';
 import { connectCopy as copy } from '../../features/connect/copy';
 import { connectRequestIdSchema } from '../../features/connect/return.server';
 import { ConnectScreen } from '../../features/connect/screen';
+import { ConnectSignInPanel } from '../../features/connect/sign-in-panel';
 import { authIsConfigured } from '@edition/auth-config.server';
 
 export const metadata: Metadata = {
@@ -40,25 +38,7 @@ export default async function ConnectPage({
   if (!(await withSession()).user)
     return (
       <EntryLayout>
-        <PagePanel
-          title={copy.pageTitle}
-          description={copy.signInDescription}
-          footer={
-            <>
-              <form
-                action={connectSignUp.bind(null, request.data)}
-                className="mr-auto"
-              >
-                <Button size="sm" variant="secondary">
-                  {authCopy.signup.action}
-                </Button>
-              </form>
-              <form action={connectSignIn.bind(null, request.data)}>
-                <Button size="sm">{authCopy.login.action}</Button>
-              </form>
-            </>
-          }
-        />
+        <ConnectSignInPanel uid={request.data} />
       </EntryLayout>
     );
   return (

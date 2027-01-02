@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   AGENT_READINESS_READING_STEPS,
   agentReadinessCollectorCoverageSchema,
+  agentReadinessReadLimitsSchema,
   agentReadinessReadingStepSchema,
   agentReadinessSurfaceSchema,
 } from '@agentrail/readiness-contracts';
@@ -39,6 +40,13 @@ export const agentReadinessClaimRequestSchema = z
   .strict();
 
 /**
+ * Sent with a claim by a worker that reads an assignment's `limits`. A worker
+ * deployed before this refuses a field it does not know, so it is never sent
+ * one, and a control plane deployed before this ignores the header.
+ */
+export const AGENT_READINESS_READ_LIMITS_HEADER = 'x-readiness-read-limits';
+
+/**
  * One scan. Its report is taken while the scan is still running; the API
  * ends a scan that runs far past its budget, and only then is a report
  * refused.
@@ -49,6 +57,8 @@ export const agentReadinessScanAssignmentSchema = z
     scanId: z.uuid(),
     surfaces: z.array(agentReadinessSurfaceSchema).min(1),
     budgetSeconds: z.number().int().positive(),
+    /** The most the scan may read; absent for a workspace's scan. */
+    limits: agentReadinessReadLimitsSchema.optional(),
     evidencePrefix: z.string().min(1),
   })
   .strict();

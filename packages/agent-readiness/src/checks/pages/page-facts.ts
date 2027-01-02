@@ -6,6 +6,26 @@ import { readJson, readabilityHeuristic } from '../foundations/http.js';
 type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
 
+const LINK_LABEL_MAX_CHARS = 300;
+/** An `<a>` with one of these runs or shows something in place, so it is no link. */
+const SCHEMES_THAT_LEAD_NOWHERE: ReadonlySet<string> = new Set([
+  'javascript:',
+  'data:',
+  'vbscript:',
+]);
+
+/** Collapses whitespace and control characters to one space and caps length without splitting a surrogate pair. */
+function linkLabel(value: string): string {
+  const collapsed = value.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  if (collapsed.length <= LINK_LABEL_MAX_CHARS) return collapsed;
+  const last = collapsed.charCodeAt(LINK_LABEL_MAX_CHARS - 1);
+  const end =
+    last >= 0xd800 && last <= 0xdbff
+      ? LINK_LABEL_MAX_CHARS - 1
+      : LINK_LABEL_MAX_CHARS;
+  return collapsed.slice(0, end).trimEnd();
+}
+
 /** A JSON-LD node with a type: a block, or an item of a block's `@graph`. */
 export type JsonLdNode = Readonly<Record<string, unknown>> & {
   readonly types: readonly string[];
@@ -326,14 +346,17 @@ function readPage(html: string, base: string): PageFacts {
     }
     if (tag === 'a') {
       const href = attr(node, 'href');
-      if (href && !href.startsWith('javascript:') && URL.canParse(href, base))
+      const target =
+        href && URL.canParse(href, base) ? new URL(href, base) : undefined;
+      if (target && !SCHEMES_THAT_LEAD_NOWHERE.has(target.protocol)) {
         links.push({
-          href: new URL(href, base).href,
+          href: target.href,
           text:
-            textOf(node).replace(/\s+/g, ' ').trim() ||
-            attr(node, 'aria-label') ||
-            attr(node, 'title'),
+            linkLabel(textOf(node)) ||
+            linkLabel(attr(node, 'aria-label')) ||
+            linkLabel(attr(node, 'title')),
         });
+      }
     }
     const main =
       shown && (attr(node, 'role') || LANDMARK_ROLES[tag]) === 'main';

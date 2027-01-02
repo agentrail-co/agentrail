@@ -103,11 +103,20 @@ export async function collectAudit(
   const rootFiles = await crawler.collectRootFiles();
   const sentProbes = new Set<string>();
   context.stage('api_descriptions');
+  let crawled = false;
   const graph = await collectMetadataGraph(
     [...essential, ...handshakes, ...dns, ...rootFiles],
     context,
     {
       surfaceUrls: surfaces.map((surface) => surface.url),
+      // What the pages led to is still fetched when their number was the
+      // limit; nothing more is once the evidence is.
+      limited: () => {
+        const { allowance } = context;
+        if (!crawled || !allowance?.evidenceSpent) return false;
+        allowance.reached = true;
+        return true;
+      },
       stages: [
         // The probes call what the metadata found, before the crawl can
         // spend the budget; a resource_metadata hint a probe gets back is
@@ -122,6 +131,7 @@ export async function collectAudit(
         // Each page's links are read as the page is kept, inside the budget.
         (_soFar, seed) => {
           context.stage('pages');
+          crawled = true;
           return crawler.collectRemaining(seed);
         },
       ],

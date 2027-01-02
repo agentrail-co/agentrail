@@ -34,7 +34,7 @@ import {
 
 const UNCONNECTED_AGENT_REFUSED =
   'This agent is not connected to an account yet. Finish connecting it, then try again.';
-const INACTIVE_ACCOUNT_REFUSED =
+export const INACTIVE_ACCOUNT_REFUSED =
   'Your account is not active. Contact support for help.';
 
 export interface RequestAttribution {
@@ -284,7 +284,7 @@ async function requireOrganization(
 
 /**
  * A Customer API key's write: its row is still live, its organization still
- * active (and locked, as a person's write locks it) and its workspace still
+ * active (and locked, unlike for a person's write) and its workspace still
  * there. Which writes the key may make is its route's permission check.
  */
 async function requireApiKeyForMutation(
@@ -358,8 +358,8 @@ async function requireOrganizationForMutation(
   if (!organization || organization.orgId !== routeOrgId) {
     throw recordNotFound('organization');
   }
-  // Under the organization's row lock, so a switch turned off while this
-  // request ran still stops the write.
+  // Read again here, so a switch turned off since the request began still
+  // stops the write.
   refuseAgentsWhenOff(principal, organization.agentAccessEnabled);
   const membership = await lockActiveMembershipForUser(executor, {
     orgId: organization.orgId,

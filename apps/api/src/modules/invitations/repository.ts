@@ -2,6 +2,9 @@ import type { DatabaseExecutor } from '@agentrail/db';
 
 import type { TimestampIdCursor } from '../../domain/keyset-cursor.js';
 
+/** Support revoked every copy of an invitation whose sending was unclear. */
+export const SUPPORT_INVITATION_REVOKED_ALL = 'SUPPORT_INVITATION_REVOKED_ALL';
+
 export function findUser(executor: DatabaseExecutor, userId: string) {
   return executor
     .selectFrom('users')
@@ -10,13 +13,29 @@ export function findUser(executor: DatabaseExecutor, userId: string) {
     .executeTakeFirst();
 }
 
+/**
+ * Holds a user's row still, whatever its status. Taken before the
+ * organization, as support and the identity provider's events take them, and
+ * shared: the foreign keys that name a user take a key-share lock, which
+ * `FOR UPDATE` would block while the writer holds the organization.
+ */
+export function lockUser(executor: DatabaseExecutor, userId: string) {
+  return executor
+    .selectFrom('users')
+    .select(['id', 'email', 'status'])
+    .where('id', '=', userId)
+    .forShare()
+    .executeTakeFirst();
+}
+
+/** `lockUser`, only while the user is active. */
 export function lockActiveUser(executor: DatabaseExecutor, userId: string) {
   return executor
     .selectFrom('users')
     .select(['id', 'email', 'status'])
     .where('id', '=', userId)
     .where('status', '=', 'active')
-    .forUpdate()
+    .forShare()
     .executeTakeFirst();
 }
 
@@ -30,6 +49,33 @@ export function lockActiveOrganization(
     .where('id', '=', orgId)
     .where('status', '=', 'active')
     .forUpdate()
+    .executeTakeFirst();
+}
+
+/**
+ * Locks the organization when any of its invitations has elapsed. Expiring
+ * one records an audit event that names the organization, so its key is held
+ * before the invitation's row, in the order an acceptance takes them.
+ */
+export function lockOrganizationWithElapsedInvitations(
+  executor: DatabaseExecutor,
+  input: { orgId: string; now: Date },
+) {
+  return executor
+    .selectFrom('organizations')
+    .select('organizations.id')
+    .where('organizations.id', '=', input.orgId)
+    .where((expression) =>
+      expression.exists(
+        expression
+          .selectFrom('organization_invitations')
+          .select('organization_invitations.id')
+          .whereRef('organization_invitations.org_id', '=', 'organizations.id')
+          .where('organization_invitations.status', '=', 'pending')
+          .where('organization_invitations.expires_at', '<=', input.now),
+      ),
+    )
+    .forKeyShare()
     .executeTakeFirst();
 }
 
@@ -334,7 +380,7 @@ export function transitionInvitation(
     invitationId: string;
     from: 'pending';
     lifecycle: {
-      status: 'accepted' | 'declined' | 'revoked' | 'expired';
+      status: 'declined' | 'revoked' | 'expired';
       status_changed_at: Date;
       status_changed_by: string | null;
       updated_at: Date;
@@ -346,6 +392,78 @@ export function transitionInvitation(
     .set(input.lifecycle)
     .where('id', '=', input.invitationId)
     .where('status', '=', input.from)
+    .returningAll()
+    .executeTakeFirst();
+}
+
+/**
+ * The invitations sent to the same person for the same organization after
+ * this one, for `laterInvitationsDecide`.
+ */
+export async function listLaterInvitations(
+  executor: DatabaseExecutor,
+  input: { orgId: string; invitationId: string },
+) {
+  // Compared in PostgreSQL: a `Date` drops the microseconds it stores, and
+  // the invitation would be later than itself.
+  const rows = await executor
+    .selectFrom('organization_invitations as later')
+    .innerJoin('organization_invitations as invitation', (join) =>
+      join
+        .onRef('invitation.org_id', '=', 'later.org_id')
+        .onRef('invitation.email', '=', 'later.email')
+        .onRef('invitation.created_at', '<', 'later.created_at'),
+    )
+    .select((expression) => [
+      'later.status',
+      'later.role',
+      expression
+        .exists(
+          expression
+            .selectFrom('auth_sync_operations')
+            .select('auth_sync_operations.id')
+            .whereRef('auth_sync_operations.org_id', '=', 'later.org_id')
+            .whereRef('auth_sync_operations.resource_id', '=', 'later.id')
+            .where('auth_sync_operations.resource_type', '=', 'invitation')
+            .where(
+              'auth_sync_operations.last_error_code',
+              '=',
+              SUPPORT_INVITATION_REVOKED_ALL,
+            ),
+        )
+        .as('revokedBySupport'),
+    ])
+    .where('invitation.org_id', '=', input.orgId)
+    .where('invitation.id', '=', input.invitationId)
+    .execute();
+  return rows.map((row) => ({
+    ...row,
+    revokedBySupport: Boolean(row.revokedBySupport),
+  }));
+}
+
+/**
+ * Records an acceptance the provider has confirmed. It accepts only an
+ * unexpired invitation, so one we marked expired before our own save was
+ * accepted first, and the acceptance stands.
+ */
+export function finalizeInvitationAcceptance(
+  executor: DatabaseExecutor,
+  input: {
+    invitationId: string;
+    lifecycle: {
+      status: 'accepted';
+      status_changed_at: Date;
+      status_changed_by: string | null;
+      updated_at: Date;
+    };
+  },
+) {
+  return executor
+    .updateTable('organization_invitations')
+    .set(input.lifecycle)
+    .where('id', '=', input.invitationId)
+    .where('status', 'in', ['pending', 'expired'])
     .returningAll()
     .executeTakeFirst();
 }

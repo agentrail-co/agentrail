@@ -1662,6 +1662,9 @@ export const routes: FastifyPluginAsync<RoutesOptions> = async (
       invitationService: createInvitationService({
         database: app.db,
         externalAuth: authTenant.externalAuth,
+        reportFailure: (error) => {
+          app.reportFailure(error);
+        },
         ...(authTenant.invitationNotifier
           ? { notifier: authTenant.invitationNotifier }
           : {}),

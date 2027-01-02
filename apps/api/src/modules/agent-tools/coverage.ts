@@ -302,6 +302,7 @@ export const operationsWithoutTools: Readonly<
   validateOrganizationSwitch: humanSession,
   listMyPendingInvitations: humanSession,
   acceptInvitation: humanSession,
+  acceptMyPendingInvitation: humanSession,
   declineInvitation: humanSession,
   getOnboarding: {
     kind: 'excluded',

@@ -15,6 +15,7 @@ export { METHOD, gradeOf, scoreOutcomes } from './domain/score.js';
 export { summaryFacts, type SummaryFacts } from './domain/summary-facts.js';
 export {
   decideSiteFacts,
+  linkInput,
   modelInput,
   questionsToAsk,
   siteEvidence,

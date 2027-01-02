@@ -1,5 +1,6 @@
 import type { DatabaseRuntime } from '@agentrail/db';
-import { describe, expect, it } from 'vitest';
+import { sql } from 'kysely';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../../src/app.js';
 import type { AuthTenantDependencies } from '../../src/modules/routes.js';
@@ -16,6 +17,11 @@ import {
   membershipBuilder,
   userBuilder,
 } from '../support/auth-tenancy-builders.js';
+import { createAuthSyncOperationRecoveryService } from '../../src/modules/auth-sync-operations/recovery-service.js';
+import { auditWriter } from '../../src/audit/audit-writer.js';
+import { expireInvitationsWithAudit } from '../../src/modules/invitations/expire-invitations.js';
+import { createLocalIdentityDirectory } from '../../src/modules/local-auth/identity-directory.js';
+import { createInvitationExpiryService } from '../../src/modules/invitations/expiry-service.js';
 import { withApiDatabaseTestFixture } from '../support/database.js';
 import { createExternalAuthStub } from '../support/external-auth.js';
 import { createEmailInvitationNotifier } from '../../src/adapters/notifications/email-invitation-notifier.js';
@@ -340,6 +346,1086 @@ describe('organization invitations', () => {
       await app.close();
     });
   }, 120_000);
+
+  it('accepts from the personal list only for the invited, verified person while the invitation is open', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const graph = await insertActiveOrganizationGraph(runtime.db, {
+        userExternalAuthId: 'external-list-admin',
+        orgExternalAuthId: 'external-list-org',
+      });
+      const invitee = await userBuilder({
+        externalAuthId: 'external-list-invitee',
+        email: 'list-invitee@example.com',
+      }).insert(runtime.db);
+      const stranger = await userBuilder({
+        externalAuthId: 'external-list-stranger',
+        email: 'list-stranger@example.com',
+      }).insert(runtime.db);
+      const invitation = await invitationBuilder({
+        orgId: graph.organization.id,
+        invitedBy: graph.user.id,
+        externalAuthId: 'external-list-invitation',
+        email: invitee.email,
+        statusChangedAt: NOW,
+      }).insert(runtime.db);
+      let currentPrincipal = principal(stranger.external_auth_id);
+      let currentTime = NOW;
+      let emailVerified = true;
+      let providerStatus: ExternalAuthInvitation['status'] = 'pending';
+      let providerAccepts = 0;
+      const providerInvitation = (): ExternalAuthInvitation => ({
+        externalAuthId: invitation.external_auth_id!,
+        externalOrgId: graph.organization.external_auth_id!,
+        email: invitee.email,
+        role: 'member',
+        status: providerStatus,
+        issuedAt: NOW,
+        expiresAt: EXPIRES_AT,
+        inviterExternalUserId: graph.user.external_auth_id,
+        acceptedExternalUserId: null,
+        updatedAt: NOW,
+      });
+      const app = await buildApp({
+        config,
+        database: databaseWithoutClose(runtime),
+        authTenant: {
+          accessTokenVerifier: {
+            verifyAccessToken: () => Promise.resolve(currentPrincipal),
+          },
+          externalAuth: createExternalAuthStub({
+            getInvitation: () =>
+              Promise.resolve({
+                ...providerInvitation(),
+                acceptanceUrl: 'https://example.test/private-invitation-token',
+              }),
+            getUser: () =>
+              Promise.resolve({
+                externalAuthId: invitee.external_auth_id,
+                email: invitee.email,
+                emailVerified,
+                updatedAt: NOW,
+              }),
+            acceptInvitation: () => {
+              providerAccepts += 1;
+              providerStatus = 'accepted';
+              return Promise.resolve(providerInvitation());
+            },
+            listMemberships: () =>
+              Promise.resolve([
+                {
+                  externalAuthId: 'external-list-membership',
+                  externalOrgId: graph.organization.external_auth_id!,
+                  externalUserId: invitee.external_auth_id,
+                  role: 'member',
+                  status: 'active',
+                  updatedAt: NOW,
+                },
+              ]),
+          }),
+          now: () => currentTime,
+        },
+      });
+      const accept = (idempotencyKey: string) =>
+        app.inject({
+          method: 'POST',
+          url: `/v1/invitations/${invitation.id}/accept`,
+          headers: {
+            authorization: 'Bearer test-access-token',
+            'idempotency-key': idempotencyKey,
+          },
+        });
+
+      const byStranger = await accept('list-stranger');
+      expect(byStranger.statusCode, byStranger.body).toBe(404);
+      expect(byStranger.body).not.toContain(graph.organization.name);
+      expect(byStranger.body).not.toContain(invitee.email);
+
+      currentPrincipal = principal(invitee.external_auth_id);
+      emailVerified = false;
+      const unverified = await accept('list-unverified');
+      expect(unverified.statusCode, unverified.body).toBe(403);
+      emailVerified = true;
+
+      currentTime = EXPIRES_AT;
+      const expired = await accept('list-expired');
+      expect(expired.statusCode, expired.body).toBe(409);
+      currentTime = NOW;
+
+      providerStatus = 'revoked';
+      const revoked = await accept('list-revoked');
+      expect(revoked.statusCode, revoked.body).toBe(409);
+      providerStatus = 'pending';
+      expect(providerAccepts).toBe(0);
+
+      const accepted = await accept('list-accept');
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect(accepted.json()).toMatchObject({
+        invitation: { id: invitation.id, status: 'accepted' },
+        membership: { userId: invitee.id, role: 'member', status: 'active' },
+        context: { organization: { id: graph.organization.id } },
+      });
+      expect(accepted.body).not.toContain('private-invitation-token');
+      const replayed = await accept('list-accept');
+      expect(replayed.statusCode, replayed.body).toBe(200);
+      expect(replayed.json()).toEqual(accepted.json());
+      const again = await accept('list-accept-again');
+      expect(again.statusCode, again.body).toBe(409);
+      expect(providerAccepts).toBe(1);
+
+      await app.close();
+    });
+  }, 120_000);
+
+  // Fails if someone drops the lease-owner guard before the provider call.
+  it('answers the second of two identical requests sent at once with the pending operation', async () => {
+    await withApiDatabaseTestFixture(
+      async ({ runtime }) => {
+        const graph = await insertActiveOrganizationGraph(runtime.db);
+        const invitee = await userBuilder({
+          externalAuthId: 'external-twice-invitee',
+          email: 'twice@example.com',
+        }).insert(runtime.db);
+        const invitation = await invitationBuilder({
+          orgId: graph.organization.id,
+          invitedBy: graph.user.id,
+          email: invitee.email,
+          statusChangedAt: NOW,
+        }).insert(runtime.db);
+        const externalOrgId = graph.organization.external_auth_id!;
+        const external: ExternalAuthInvitation = {
+          externalAuthId: invitation.external_auth_id!,
+          externalOrgId,
+          email: invitee.email,
+          role: 'member',
+          status: 'pending',
+          issuedAt: NOW,
+          expiresAt: EXPIRES_AT,
+          inviterExternalUserId: graph.user.external_auth_id,
+          acceptedExternalUserId: null,
+          updatedAt: NOW,
+        };
+        let releaseProvider = () => {};
+        const secondAnswered = new Promise<void>((resolve) => {
+          releaseProvider = resolve;
+        });
+        let providerAccepts = 0;
+        const app = await buildApp({
+          config,
+          database: databaseWithoutClose(runtime),
+          authTenant: {
+            accessTokenVerifier: {
+              verifyAccessToken: () =>
+                Promise.resolve(principal(invitee.external_auth_id)),
+            },
+            externalAuth: createExternalAuthStub({
+              getInvitation: () =>
+                Promise.resolve({
+                  ...external,
+                  acceptanceUrl: 'https://example.test/private-token',
+                }),
+              getUser: () =>
+                Promise.resolve({
+                  externalAuthId: invitee.external_auth_id,
+                  email: invitee.email,
+                  emailVerified: true,
+                  updatedAt: NOW,
+                }),
+              acceptInvitation: async () => {
+                providerAccepts += 1;
+                await secondAnswered;
+                return { ...external, status: 'accepted' };
+              },
+              listMemberships: () =>
+                Promise.resolve([
+                  {
+                    externalAuthId: 'external-twice-membership',
+                    externalOrgId,
+                    externalUserId: invitee.external_auth_id,
+                    role: 'member',
+                    status: 'active',
+                    updatedAt: NOW,
+                  },
+                ]),
+            }),
+            now: () => NOW,
+          },
+        });
+        const accept = async () => {
+          const response = await app.inject({
+            method: 'POST',
+            url: `/v1/invitations/${invitation.id}/accept`,
+            headers: {
+              authorization: 'Bearer test-access-token',
+              'idempotency-key': 'accept-twice',
+            },
+          });
+          // Whichever answers first is the one that does not own the operation.
+          releaseProvider();
+          return response.statusCode;
+        };
+
+        // Holding the organization keeps both past the replay lookup and
+        // before the reservation, where only one of them can own it.
+        const answers = await runtime.db.transaction().execute(async (tx) => {
+          await tx
+            .selectFrom('organizations')
+            .select('id')
+            .where('id', '=', graph.organization.id)
+            .forUpdate()
+            .execute();
+          const both = [accept(), accept()];
+          await expect
+            .poll(
+              async () => {
+                const { rows } = await sql<{ n: number }>`
+                select count(*)::int as n from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'
+              `.execute(runtime.db);
+                return rows[0]?.n;
+              },
+              { timeout: 30_000 },
+            )
+            .toBe(2);
+          return { both };
+        });
+        expect((await Promise.all(answers.both)).sort()).toEqual([200, 202]);
+        expect(providerAccepts).toBe(1);
+        await app.close();
+      },
+      { maxConnections: 6 },
+    );
+  }, 120_000);
+
+  describe('recovering an unfinished acceptance', () => {
+    const LATER = new Date('2026-08-31T06:00:00.000Z');
+
+    async function unfinishedAcceptance(
+      runtime: DatabaseRuntime,
+      input: {
+        provider: ExternalAuthInvitation['status'];
+        person: 'active' | 'disabled';
+        sent: boolean;
+        membershipRead?: ExternalAuthAdapterError;
+        whileReading?: (invitation: {
+          org_id: string;
+          email: string;
+          invited_by: string;
+        }) => Promise<unknown>;
+      },
+    ) {
+      const graph = await insertActiveOrganizationGraph(runtime.db);
+      const invitee = await userBuilder({
+        externalAuthId: 'external-late-invitee',
+        email: 'late@example.com',
+        status: input.person,
+      }).insert(runtime.db);
+      const invitation = await invitationBuilder({
+        orgId: graph.organization.id,
+        invitedBy: graph.user.id,
+        email: invitee.email,
+        statusChangedAt: NOW,
+      }).insert(runtime.db);
+      const operation = await runtime.db
+        .insertInto('auth_sync_operations')
+        .values({
+          org_id: graph.organization.id,
+          action: 'invitation_accept',
+          resource_type: 'invitation',
+          resource_id: invitation.id,
+          initiator_type: 'user',
+          initiator_user_id: invitee.id,
+          initiator_ref: null,
+          authority_user_id: invitee.id,
+          idempotency_key: 'late-acceptance',
+          request_hash: Buffer.alloc(32, 7),
+          status: input.sent ? 'outcome_unknown' : 'pending',
+          attempt_count: input.sent ? 1 : 0,
+          next_attempt_at: NOW,
+          status_changed_at: NOW,
+          status_changed_by: invitee.id,
+          updated_at: NOW,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const externalOrgId = graph.organization.external_auth_id!;
+      const recovery = createAuthSyncOperationRecoveryService({
+        database: runtime.db,
+        now: () => LATER,
+        externalAuth: createExternalAuthStub({
+          listInvitations: () =>
+            Promise.resolve([
+              {
+                externalAuthId: invitation.external_auth_id!,
+                externalOrgId,
+                email: invitee.email,
+                role: 'member',
+                status: input.provider,
+                issuedAt: NOW,
+                expiresAt: EXPIRES_AT,
+                inviterExternalUserId: graph.user.external_auth_id,
+                acceptedExternalUserId:
+                  input.provider === 'accepted'
+                    ? invitee.external_auth_id
+                    : null,
+                updatedAt: NOW,
+              },
+            ]),
+          acceptInvitation: () =>
+            Promise.resolve({
+              externalAuthId: invitation.external_auth_id!,
+              externalOrgId,
+              email: invitee.email,
+              role: 'member',
+              status: 'accepted',
+              issuedAt: NOW,
+              expiresAt: EXPIRES_AT,
+              inviterExternalUserId: graph.user.external_auth_id,
+              acceptedExternalUserId: invitee.external_auth_id,
+              updatedAt: NOW,
+            }),
+          listMemberships: async () => {
+            await input.whileReading?.(invitation);
+            if (input.membershipRead) throw input.membershipRead;
+            return [
+              {
+                externalAuthId: 'external-late-membership',
+                externalOrgId,
+                externalUserId: invitee.external_auth_id,
+                role: 'member',
+                status: 'active',
+                updatedAt: NOW,
+              },
+            ];
+          },
+        }),
+      });
+      return {
+        graph,
+        invitee,
+        invitation,
+        recover: async () => {
+          expect(await recovery.claimDueOperations('late-run')).toEqual([
+            operation.id,
+          ]);
+          return recovery.recover(operation.id, 'late-run');
+        },
+        operationStatus: async () =>
+          (
+            await runtime.db
+              .selectFrom('auth_sync_operations')
+              .select('status')
+              .where('id', '=', operation.id)
+              .executeTakeFirstOrThrow()
+          ).status,
+      };
+    }
+
+    // Fails if someone requires a pending invitation, or an active person,
+    // before finishing what the provider has already accepted.
+    it.each(['active', 'disabled'] as const)(
+      'makes an %s person a member although the invitation was marked expired first',
+      async (person) => {
+        await withApiDatabaseTestFixture(async ({ runtime }) => {
+          const { graph, invitee, invitation, recover } =
+            await unfinishedAcceptance(runtime, {
+              provider: 'accepted',
+              person,
+              sent: true,
+            });
+          expect(
+            await createInvitationExpiryService({
+              database: runtime.db,
+            }).expireBatch({ now: LATER, limit: 10 }),
+          ).toEqual({ expiredCount: 1 });
+
+          expect(await recover()).toMatchObject({ outcome: 'succeeded' });
+          expect(
+            await runtime.db
+              .selectFrom('organization_invitations')
+              .select('status')
+              .where('id', '=', invitation.id)
+              .executeTakeFirstOrThrow(),
+          ).toEqual({ status: 'accepted' });
+          expect(
+            await runtime.db
+              .selectFrom('organization_memberships')
+              .select(['role', 'status'])
+              .where('org_id', '=', graph.organization.id)
+              .where('user_id', '=', invitee.id)
+              .executeTakeFirstOrThrow(),
+          ).toEqual({ role: 'member', status: 'active' });
+        });
+      },
+      120_000,
+    );
+
+    const reinvite = (
+      runtime: DatabaseRuntime,
+      invitation: { org_id: string; email: string; invited_by: string },
+      status: 'issuing' | 'failed',
+    ) =>
+      runtime.db
+        .insertInto('organization_invitations')
+        .values({
+          org_id: invitation.org_id,
+          email: invitation.email,
+          invited_by: invitation.invited_by,
+          role: 'member',
+          status,
+          external_auth_id: null,
+          expires_at: null,
+          created_at: new Date(Date.now() + 1_000),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+
+    // Fails if someone counts an invitation that was never sent as a decision,
+    // or forgets that support also marks one it revoked as failed.
+    it.each([
+      ['was refused', false, 'succeeded'],
+      ['was revoked by support', true, 'failed'],
+    ] as const)(
+      'reads why a later invitation failed: it %s',
+      async (_why, bySupport, outcome) => {
+        await withApiDatabaseTestFixture(async ({ runtime }) => {
+          const { invitation, graph, recover } = await unfinishedAcceptance(
+            runtime,
+            { provider: 'accepted', person: 'active', sent: true },
+          );
+          await runtime.db
+            .updateTable('organization_invitations')
+            .set({ status: 'expired' })
+            .where('id', '=', invitation.id)
+            .execute();
+          const later = await reinvite(runtime, invitation, 'failed');
+          await runtime.db
+            .insertInto('auth_sync_operations')
+            .values({
+              org_id: invitation.org_id,
+              action: 'invitation_issue',
+              resource_type: 'invitation',
+              resource_id: later.id,
+              initiator_type: 'user',
+              initiator_user_id: graph.user.id,
+              initiator_ref: null,
+              authority_user_id: graph.user.id,
+              idempotency_key: 'later-issue',
+              request_hash: Buffer.alloc(32, 9),
+              status: 'failed',
+              attempt_count: 1,
+              last_error_code: bySupport
+                ? 'SUPPORT_INVITATION_REVOKED_ALL'
+                : 'EXTERNAL_AUTH_INVALID_REQUEST',
+            })
+            .execute();
+          expect(await recover()).toMatchObject({ outcome });
+        });
+      },
+      120_000,
+    );
+
+    // Fails if someone closes the acceptance when an invitation starts being
+    // sent during the provider's read: if that one fails, nobody joins.
+    it('waits for an invitation that starts being sent while it reads the provider', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { recover, operationStatus, invitation } =
+          await unfinishedAcceptance(runtime, {
+            provider: 'accepted',
+            person: 'active',
+            sent: true,
+            whileReading: async (old) => {
+              await runtime.db
+                .updateTable('organization_invitations')
+                .set({ status: 'expired' })
+                .where('email', '=', old.email)
+                .execute();
+              await reinvite(runtime, old, 'issuing');
+            },
+          });
+        expect(invitation.status).toBe('pending');
+        expect(await recover()).toMatchObject({ outcome: 'rescheduled' });
+        expect(await operationStatus()).toBe('outcome_unknown');
+      });
+    }, 120_000);
+
+    // Fails if someone lets a refused read after the provider accepted fail the
+    // operation: nothing would make the person a member any more.
+    it('keeps an acceptance it has just sent open when the membership cannot be read', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { recover, operationStatus } = await unfinishedAcceptance(
+          runtime,
+          {
+            provider: 'pending',
+            person: 'active',
+            sent: false,
+            membershipRead: new ExternalAuthAdapterError(
+              'authentication_or_configuration',
+            ),
+          },
+        );
+        expect(await recover()).toMatchObject({ outcome: 'operator_required' });
+        expect(await operationStatus()).toBe('in_progress');
+      });
+    }, 120_000);
+
+    // Fails if someone judges our own row or the person before reading the
+    // provider: the operation would be retried every day and never close.
+    it.each([
+      ['expired', 'expired', 'disabled', true],
+      ['revoked', 'revoked', 'active', true],
+      ['pending', 'pending', 'disabled', false],
+    ] as const)(
+      'closes one that never took effect: provider %s, ours %s, person %s, sent %s',
+      async (provider, ours, person, sent) => {
+        await withApiDatabaseTestFixture(async ({ runtime }) => {
+          const { invitation, recover, operationStatus } =
+            await unfinishedAcceptance(runtime, { provider, person, sent });
+          await runtime.db
+            .updateTable('organization_invitations')
+            .set({ status: ours })
+            .where('id', '=', invitation.id)
+            .execute();
+          expect(await recover()).toMatchObject({ outcome: 'failed' });
+          expect(await operationStatus()).toBe('failed');
+        });
+      },
+      120_000,
+    );
+  });
+
+  // Fails if someone lets an old Admin acceptance win over what was decided
+  // since, or the local directory answer with it: a removed person would be
+  // back, and someone invited again as a Member would be an Admin.
+  it.each([
+    {
+      since: 'removed',
+      membership: 'inactive',
+      later: null,
+      outcome: 'failed',
+    },
+    {
+      since: 'made a member',
+      membership: 'active',
+      later: null,
+      outcome: 'succeeded',
+    },
+    {
+      since: 'invited again',
+      membership: null,
+      later: 'pending',
+      outcome: 'failed',
+    },
+    {
+      since: 'invited again and revoked',
+      membership: null,
+      later: 'revoked',
+      outcome: 'failed',
+    },
+    {
+      since: 'invited again, not sent yet',
+      membership: null,
+      later: 'issuing',
+      outcome: 'rescheduled',
+    },
+  ] as const)(
+    'leaves a person who was $since since an unfinished acceptance as they are',
+    async ({ membership, later, outcome }) => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const minutesAgo = (minutes: number) =>
+          new Date(Date.now() - minutes * 60_000);
+        const graph = await insertActiveOrganizationGraph(runtime.db);
+        const externalOrgId = graph.organization.external_auth_id!;
+        const invitee = await userBuilder({
+          email: 'twice@example.com',
+        }).insert(runtime.db);
+        const old = await invitationBuilder({
+          orgId: graph.organization.id,
+          invitedBy: graph.user.id,
+          email: invitee.email,
+          role: 'admin',
+          statusChangedAt: minutesAgo(15 * 24 * 60),
+        }).insert(runtime.db);
+        await runtime.db
+          .updateTable('organization_invitations')
+          .set({
+            status: 'expired',
+            directory_accepted_at: minutesAgo(60),
+            created_at: minutesAgo(15 * 24 * 60),
+          })
+          .where('id', '=', old.id)
+          .execute();
+        const operation = await runtime.db
+          .insertInto('auth_sync_operations')
+          .values({
+            org_id: graph.organization.id,
+            action: 'invitation_accept',
+            resource_type: 'invitation',
+            resource_id: old.id,
+            initiator_type: 'user',
+            initiator_user_id: invitee.id,
+            initiator_ref: null,
+            authority_user_id: invitee.id,
+            idempotency_key: 'old-acceptance',
+            request_hash: Buffer.alloc(32, 7),
+            status: 'in_progress',
+            attempt_count: 1,
+            next_attempt_at: minutesAgo(59),
+            status_changed_at: minutesAgo(60),
+            created_at: minutesAgo(60),
+            updated_at: minutesAgo(60),
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        if (membership) {
+          await membershipBuilder({
+            orgId: graph.organization.id,
+            userId: invitee.id,
+            role: 'member',
+            status: membership,
+          }).insert(runtime.db);
+        }
+        if (later) {
+          await runtime.db
+            .insertInto('organization_invitations')
+            .values({
+              ...invitationBuilder({
+                orgId: graph.organization.id,
+                invitedBy: graph.user.id,
+                email: invitee.email,
+                statusChangedAt: minutesAgo(5),
+              }).build(),
+              status: later,
+              ...(later === 'issuing'
+                ? { external_auth_id: null, expires_at: null }
+                : {}),
+              created_at: minutesAgo(5),
+            })
+            .execute();
+        }
+        const asTheyAre = membership
+          ? [{ role: 'member', status: membership }]
+          : [];
+        const directory = createLocalIdentityDirectory({
+          database: runtime.db,
+          invitationKey: Buffer.alloc(32, 1),
+          webAppUrl: 'https://app.example.com',
+        });
+        const recovery = createAuthSyncOperationRecoveryService({
+          database: runtime.db,
+          externalAuth: directory,
+        });
+        await recovery.claimDueOperations('old-run');
+
+        expect(await recovery.recover(operation.id, 'old-run')).toMatchObject({
+          outcome,
+        });
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select(['role', 'status'])
+            .where('org_id', '=', graph.organization.id)
+            .where('user_id', '=', invitee.id)
+            .execute(),
+        ).toEqual(asTheyAre);
+        expect(
+          await directory.listMemberships({
+            externalOrgId,
+            externalUserId: invitee.external_auth_id,
+            statuses: ['active', 'inactive'],
+          }),
+        ).toMatchObject(asTheyAre);
+      });
+    },
+    120_000,
+  );
+
+  describe('accepting while something else changes', () => {
+    async function acceptingApp(
+      runtime: DatabaseRuntime,
+      whileProviderAccepts: () => Promise<unknown> = () => Promise.resolve(),
+      membershipRead?: ExternalAuthAdapterError,
+    ) {
+      const graph = await insertActiveOrganizationGraph(runtime.db);
+      const invitee = await userBuilder({
+        externalAuthId: 'external-racing-invitee',
+        email: 'racing@example.com',
+      }).insert(runtime.db);
+      const invitation = await invitationBuilder({
+        orgId: graph.organization.id,
+        invitedBy: graph.user.id,
+        email: invitee.email,
+        statusChangedAt: NOW,
+      }).insert(runtime.db);
+      const externalOrgId = graph.organization.external_auth_id!;
+      const external: ExternalAuthInvitation = {
+        externalAuthId: invitation.external_auth_id!,
+        externalOrgId,
+        email: invitee.email,
+        role: 'member',
+        status: 'pending',
+        issuedAt: NOW,
+        expiresAt: EXPIRES_AT,
+        inviterExternalUserId: graph.user.external_auth_id,
+        acceptedExternalUserId: null,
+        updatedAt: NOW,
+      };
+      const provider = { accepts: 0 };
+      const app = await buildApp({
+        config,
+        database: databaseWithoutClose(runtime),
+        authTenant: {
+          accessTokenVerifier: {
+            verifyAccessToken: () =>
+              Promise.resolve(principal(invitee.external_auth_id)),
+          },
+          externalAuth: createExternalAuthStub({
+            getInvitation: () =>
+              Promise.resolve({
+                ...external,
+                acceptanceUrl: 'https://example.test/private-token',
+              }),
+            getUser: () =>
+              Promise.resolve({
+                externalAuthId: invitee.external_auth_id,
+                email: invitee.email,
+                emailVerified: true,
+                updatedAt: NOW,
+              }),
+            acceptInvitation: async () => {
+              provider.accepts += 1;
+              await whileProviderAccepts();
+              return { ...external, status: 'accepted' };
+            },
+            listMemberships: () =>
+              membershipRead
+                ? Promise.reject(membershipRead)
+                : Promise.resolve([
+                    {
+                      externalAuthId: 'external-racing-membership',
+                      externalOrgId,
+                      externalUserId: invitee.external_auth_id,
+                      role: 'member',
+                      status: 'active',
+                      updatedAt: NOW,
+                    },
+                  ]),
+          }),
+          now: () => NOW,
+        },
+      });
+      return {
+        app,
+        graph,
+        invitee,
+        invitation,
+        provider,
+        accept: () =>
+          app.inject({
+            method: 'POST',
+            url: `/v1/invitations/${invitation.id}/accept`,
+            headers: {
+              authorization: 'Bearer test-access-token',
+              'idempotency-key': 'racing-accept',
+            },
+          }),
+        waiting: () =>
+          expect
+            .poll(
+              async () => {
+                const { rows } = await sql<{ n: number }>`
+                  select count(*)::int as n from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'
+                `.execute(runtime.db);
+                return rows[0]?.n;
+              },
+              { timeout: 30_000 },
+            )
+            .toBe(1),
+      };
+    }
+
+    // Fails if someone saves only an acceptance whose row is still pending.
+    it('joins when the invitation is marked expired during the provider call', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept, invitation } = await acceptingApp(
+          runtime,
+          async () => {
+            expect(
+              await createInvitationExpiryService({
+                database: runtime.db,
+              }).expireBatch({ now: EXPIRES_AT, limit: 10 }),
+            ).toEqual({ expiredCount: 1 });
+          },
+        );
+        const accepted = await accept();
+        expect(accepted.statusCode, accepted.body).toBe(200);
+        expect(
+          await runtime.db
+            .selectFrom('audit_events')
+            .select('metadata')
+            .where('resource_id', '=', invitation.id)
+            .where('action', '=', 'invitation.accepted')
+            .execute(),
+        ).toEqual([
+          { metadata: { previousStatus: 'expired', nextStatus: 'accepted' } },
+        ]);
+        expect(accepted.json()).toMatchObject({
+          invitation: { status: 'accepted' },
+          membership: { status: 'active' },
+        });
+        await app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone reads the account without locking it: this disable is
+    // not committed yet when the acceptance looks.
+    it('refuses a person whose account is being disabled, before the provider is asked to accept', async () => {
+      await withApiDatabaseTestFixture(
+        async ({ runtime }) => {
+          const { app, accept, invitee, provider, waiting } =
+            await acceptingApp(runtime);
+          const { answer } = await runtime.db
+            .transaction()
+            .execute(async (tx) => {
+              await tx
+                .updateTable('users')
+                .set({ status: 'disabled' })
+                .where('id', '=', invitee.id)
+                .execute();
+              const pending = accept();
+              await waiting();
+              return { answer: pending };
+            });
+          const refused = await answer;
+          expect(refused.statusCode, refused.body).toBe(403);
+          expect(refused.json<{ message: string }>().message).toBe(
+            'Your account is not active. Contact support for help.',
+          );
+          expect(provider.accepts).toBe(0);
+          await app.close();
+        },
+        { maxConnections: 6 },
+      );
+    }, 120_000);
+
+    // Fails if someone saves an acceptance without looking for a later
+    // invitation: the person would join with the role the Admin has replaced.
+    it('yields to an invitation sent again during the provider call', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept, invitee } = await acceptingApp(
+          runtime,
+          async () => {
+            const { id, created_at, ...sent } = await runtime.db
+              .updateTable('organization_invitations')
+              .set({ status: 'expired' })
+              .where('email', '=', 'racing@example.com')
+              .returningAll()
+              .executeTakeFirstOrThrow();
+            await runtime.db
+              .insertInto('organization_invitations')
+              .values({
+                ...sent,
+                status: 'pending',
+                external_auth_id: `${id}-again`,
+                created_at: new Date(created_at.getTime() + 1_000),
+              })
+              .execute();
+          },
+        );
+        const yielded = await accept();
+        expect(yielded.statusCode, yielded.body).toBe(409);
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select('id')
+            .where('user_id', '=', invitee.id)
+            .execute(),
+        ).toEqual([]);
+        await app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone saves over a membership that changed during the call:
+    // a person removed meanwhile would be back.
+    it('leaves a membership changed during the provider call as it is', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const racing = await acceptingApp(runtime, () =>
+          membershipBuilder({
+            orgId: racing.graph.organization.id,
+            userId: racing.invitee.id,
+            role: 'member',
+            status: 'inactive',
+          }).insert(runtime.db),
+        );
+        const yielded = await racing.accept();
+        expect(yielded.statusCode, yielded.body).toBe(409);
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select('status')
+            .where('user_id', '=', racing.invitee.id)
+            .execute(),
+        ).toEqual([{ status: 'inactive' }]);
+        await racing.app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone tells a person the provider has already let in that
+    // they have not joined, and closes the operation that would finish it.
+    it('stays pending when the provider accepted but its membership cannot be read', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept } = await acceptingApp(
+          runtime,
+          undefined,
+          new ExternalAuthAdapterError('authentication_or_configuration'),
+        );
+        const reported = vi.spyOn(app, 'reportFailure');
+        const pending = await accept();
+        expect(pending.statusCode, pending.body).toBe(202);
+        expect(pending.json()).toMatchObject({ status: 'in_progress' });
+        // Asking again cannot help, so a person has to hear of it.
+        expect(reported).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'authentication_or_configuration' }),
+        );
+        await app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone answers a person disabled meanwhile with the
+    // organization's workspaces. They have joined all the same.
+    it('keeps the organization from a person disabled during the provider call', async () => {
+      await withApiDatabaseTestFixture(async ({ runtime }) => {
+        const { app, accept, graph, invitee } = await acceptingApp(
+          runtime,
+          () =>
+            runtime.db
+              .updateTable('users')
+              .set({ status: 'disabled' })
+              .where('email', '=', 'racing@example.com')
+              .execute(),
+        );
+        const refused = await accept();
+        expect(refused.statusCode, refused.body).toBe(403);
+        expect(refused.body).not.toContain(graph.workspace.id);
+        expect(
+          await runtime.db
+            .selectFrom('organization_memberships')
+            .select('status')
+            .where('user_id', '=', invitee.id)
+            .execute(),
+        ).toEqual([{ status: 'active' }]);
+        await app.close();
+      });
+    }, 120_000);
+
+    // Fails if someone locks the organization before the account in the final
+    // save: a disable takes the account first and then the organization.
+    it('does not deadlock its final save with a change that locks the account first', async () => {
+      await withApiDatabaseTestFixture(
+        async ({ runtime }) => {
+          let change: Promise<unknown> = Promise.resolve();
+          const racing = await acceptingApp(
+            runtime,
+            () =>
+              new Promise<void>((accountLocked) => {
+                change = runtime.db.transaction().execute(async (tx) => {
+                  await tx
+                    .selectFrom('users')
+                    .select('id')
+                    .where('id', '=', racing.invitee.id)
+                    .forUpdate()
+                    .execute();
+                  accountLocked();
+                  await racing.waiting();
+                  await tx
+                    .selectFrom('organizations')
+                    .select('id')
+                    .where('id', '=', racing.graph.organization.id)
+                    .forUpdate()
+                    .execute();
+                });
+              }),
+          );
+          const accepted = await racing.accept();
+          await change;
+          expect(accepted.statusCode, accepted.body).toBe(200);
+          await racing.app.close();
+        },
+        { maxConnections: 6 },
+      );
+    }, 120_000);
+
+    // Fails if someone expires an invitation before locking the organization
+    // its audit event names: an acceptance takes them the other way round.
+    it('does not deadlock the expiry of an invitation with a save that holds the organization', async () => {
+      await withApiDatabaseTestFixture(
+        async ({ runtime }) => {
+          const { app, graph, invitation, waiting } =
+            await acceptingApp(runtime);
+          const { expired } = await runtime.db
+            .transaction()
+            .execute(async (tx) => {
+              await tx
+                .selectFrom('organizations')
+                .select('id')
+                .where('id', '=', graph.organization.id)
+                .forUpdate()
+                .execute();
+              const pending = runtime.db.transaction().execute((list) =>
+                expireInvitationsWithAudit(list, {
+                  orgId: graph.organization.id,
+                  now: EXPIRES_AT,
+                  audits: auditWriter,
+                }),
+              );
+              await waiting();
+              await tx
+                .updateTable('organization_invitations')
+                .set({ status: 'accepted' })
+                .where('id', '=', invitation.id)
+                .execute();
+              return { expired: pending };
+            });
+          await expect(expired).resolves.toBeUndefined();
+          await app.close();
+        },
+        { maxConnections: 6 },
+      );
+    }, 120_000);
+
+    // Fails if someone locks the account FOR UPDATE: another acceptance's
+    // final save writes the person's id while it holds the organization.
+    it('does not deadlock with a save that names the person while holding the organization', async () => {
+      await withApiDatabaseTestFixture(
+        async ({ runtime }) => {
+          const { app, accept, graph, invitee, invitation, waiting } =
+            await acceptingApp(runtime);
+          const { answer } = await runtime.db
+            .transaction()
+            .execute(async (tx) => {
+              await tx
+                .selectFrom('organizations')
+                .select('id')
+                .where('id', '=', graph.organization.id)
+                .forUpdate()
+                .execute();
+              const pending = accept();
+              await waiting();
+              await tx
+                .updateTable('organization_invitations')
+                .set({ status_changed_by: invitee.id })
+                .where('id', '=', invitation.id)
+                .execute();
+              return { answer: pending };
+            });
+          const accepted = await answer;
+          expect(accepted.statusCode, accepted.body).toBe(200);
+          await app.close();
+        },
+        { maxConnections: 6 },
+      );
+    }, 120_000);
+  });
 
   it('suppresses delivery safely and rejects live-invitation and active-member duplicates before another provider write', async () => {
     await withApiDatabaseTestFixture(async ({ runtime }) => {

@@ -664,6 +664,92 @@ describe("a server SDK's MCP session", () => {
       72, 72, 72,
     ]);
   });
+
+  // Fails if someone restricts agentrail.mcp.session.id_hash to sdkMcp spans
+  // only, dropping the MCP session on backend SDK HTTP entry spans (e.g.
+  // Streamable HTTP GET/DELETE), or promotes those HTTP spans into MCP steps.
+  it.each([
+    ['agentrail-go', 'GET'],
+    ['agentrail-node', 'DELETE'],
+  ] as const)(
+    'attaches the MCP session to %s HTTP %s entry spans without promoting them to MCP steps',
+    (componentName, method) => {
+      const hash = 'd'.repeat(32);
+      const batch = normalizeOtlp({
+        signal: 'traces',
+        request: {
+          resourceSpans: [
+            resource(
+              [
+                span(ENTRY, 2, {
+                  name: `${method} /mcp`,
+                  attributes: attributes({
+                    'http.request.method': method,
+                    'url.full': 'https://api.agentrail.test/mcp',
+                    'agentrail.mcp.session.id_hash': hash,
+                  }),
+                }),
+              ],
+              {
+                'agentrail.component.name': componentName,
+                'agentrail.hash_key_id': '0123456789abcdef',
+              },
+            ),
+          ],
+        },
+      });
+      expect(batch.events).toHaveLength(1);
+      const [entry] = batch.events;
+      expect(entry?.event).toMatchObject({
+        surface: 'http',
+        kind: 'http.request',
+        emittedBy: 'argus',
+        session: { id: `mcp:${hash}:20760`, previousId: null },
+        content: null,
+      });
+      expect(entry?.mcp).toBeUndefined();
+      expect(entry?.mcpSpan).toBeUndefined();
+      expect(entry?.payload).toBeUndefined();
+      expect(entry?.hashKeyId).toBe('0123456789abcdef');
+    },
+  );
+
+  // Fails if someone accepts agentrail.mcp.session.id_hash from a non-SDK
+  // OTLP producer: an arbitrary tracer could forge MCP sessions and merge
+  // unrelated journeys.
+  it('ignores agentrail.mcp.session.id_hash on non-SDK OTLP spans', () => {
+    const batch = normalizeOtlp({
+      signal: 'traces',
+      request: {
+        resourceSpans: [
+          resource(
+            [
+              span(ENTRY, 2, {
+                name: 'GET /mcp',
+                attributes: attributes({
+                  'http.request.method': 'GET',
+                  'url.full': 'https://api.agentrail.test/mcp',
+                  'agentrail.mcp.session.id_hash': 'd'.repeat(32),
+                }),
+              }),
+            ],
+            {
+              'agentrail.component.name': 'other-sdk',
+              'agentrail.hash_key_id': '0123456789abcdef',
+            },
+          ),
+        ],
+      },
+    });
+    expect(batch.events).toHaveLength(1);
+    expect(batch.events[0]?.event).toMatchObject({
+      surface: 'http',
+      kind: 'http.request',
+      emittedBy: 'other',
+      session: null,
+    });
+    expect(batch.events[0]?.hashKeyId).toBeNull();
+  });
 });
 
 describe("a server SDK's MCP error code", () => {

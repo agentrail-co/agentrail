@@ -26,6 +26,7 @@ export const agentToolAnalyticsTools: readonly AgentTool[] = [
       'Reads workspace traffic on MCP, WebMCP, CLI or API over 24h, 7d, 28d, 30d or 90d. Summary compares calls, errors, tool-reported failures, latency, active clients and estimated tokens with the previous period, and gives distinct journey counts and conversion bands. Usage shows calls and errors by method over time. Tools gives tool health and flags tools whose counted calls all errored. Clients gives client and journey counts. Tools and clients are paged busiest first. Calls is newest first, with journey IDs and whether content was captured. Transport probes and credential-less 401s are counted apart from errors. Scanners and internal checks are excluded unless requested. Read captured content with analytics_get_agent_tool_payload.',
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     // Ask Agentrail offers it (product owner, 2026-11-27).
     chat: true,
     input: z
@@ -89,6 +90,7 @@ export const agentToolAnalyticsTools: readonly AgentTool[] = [
       "Returns one call's captured request and result as JSON text, as the SDK's redact hook let them through, from analytics_get_agent_tools view calls (hasPayload true). Captured only where an Admin turned payload capture on for the source. requestTruncated or responseTruncated means the SDK had to cut it to send it. verified false means a page sent it with a public key: anyone could have. state expired means it was kept a year and is gone. The content is the workspace's customers' data: quote it only as the user needs.",
     annotations: READ_ONLY,
     role: 'member',
+    content: 'third_party',
     // Ask Agentrail does not offer it: that needs product approval.
     chat: false,
     input: z

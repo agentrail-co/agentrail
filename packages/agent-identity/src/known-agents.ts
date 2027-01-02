@@ -165,8 +165,11 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   }),
   /* `name: "Roo Code"`, RooCodeInc/Roo-Code src/services/mcp/McpHub.ts at b867ec9. */
   entry('Roo Code', 'harness', 'Roo Code', { clients: ['Roo Code'] }),
-  /* `{ name: "opencode", … }`, anomalyco/opencode packages/core/src/mcp/client.ts at 38bd737. */
-  entry('OpenCode', 'harness', 'Anomaly', { clients: ['opencode'] }),
+  /* `{ name: "opencode", … }`, anomalyco/opencode packages/core/src/mcp/client.ts at 38bd737; CLI user agent `opencode/latest/<version>/cli` seen in live traffic. */
+  entry('OpenCode', 'harness', 'Anomaly', {
+    userAgent: ['opencode/'],
+    clients: ['opencode'],
+  }),
   /*
    * `name: "openclaw"`, as the OpenClaw client names itself over MCP; its
    * bundled MCP runtime and node host name themselves `openclaw-bundle-mcp`
@@ -184,14 +187,17 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * Closed source: the names Alpic's server logs saw, as Apify's
    * mcp-client-capabilities index publishes them (src/mcp_client_capabilities/
    * mcp-clients.json at 2b28e97), a secondary capture; `cursor-agent` is the
-   * name the Cursor CLI agent sends.
+   * name the Cursor CLI agent sends, and `Cursor` is the `clientInfo` name
+   * Cursor's streamable-HTTP MCP client sends in live traffic. Its Electron
+   * preview browser's `Cursor/` user-agent token stays unlisted so normal
+   * browsing inside the editor is not labelled an agent.
    */
   entry('Cursor', 'harness', 'Anysphere', {
-    clients: ['cursor-vscode', 'cursor-agent'],
+    clients: ['cursor-vscode', 'cursor-agent', 'Cursor'],
   }),
-  /* Antigravity agent harness. */
+  /* Antigravity agent harness: `antigravity-client/<version>` on HTTP/MCP and `antigravity/` on its harness user agent. */
   entry('Antigravity', 'harness', 'Google', {
-    userAgent: ['antigravity/'],
+    userAgent: ['antigravity-client/', 'antigravity/'],
     clients: ['antigravity'],
   }),
   entry('Windsurf', 'harness', 'Cognition', {
@@ -232,13 +238,16 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * API seen in live traffic 2026-12-11 as `Cursor-GrokBot-HTTP/1.0`; its browser
    * signs as `cursorusercontent.com` (below). Amazon's Nova Act appends
    * ` Agent-NovaAct/<version>` to the browser it launches (aws/nova-act
-   * playwright.py). A token `isbot` would read as a crawler's: the list wins.
+   * playwright.py). Muse's personal agent sends `Muse-PersonalAgent/0.3`
+   * (seen in live traffic 2026-12-30); its cloud browser signs with keys at
+   * `muse.ai` (below). A token `isbot` would read as a crawler's: the list wins.
    */
   entry('Manus', 'harness', 'Manus', { userAgent: ['Manus-User/'] }),
   entry('Grok Bot', 'harness', 'Anysphere', {
     userAgent: ['Cursor-GrokBot-HTTP/'],
   }),
   entry('Nova Act', 'harness', 'Amazon', { userAgent: ['Agent-NovaAct/'] }),
+  entry('Muse', 'harness', 'Meta', { userAgent: ['Muse-PersonalAgent/'] }),
 
   // Assistants: their connectors call servers for a person.
   /* `claude-ai` and `Anthropic`, https://claude.com/docs/connectors/building/testing. */
@@ -279,6 +288,8 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   entry('Meta AI', 'fetcher', 'Meta', { userAgent: ['meta-externalfetcher'] }),
   /* Mistral, https://docs.mistral.ai/robots: "for user actions in Vibe". */
   entry('Mistral', 'fetcher', 'Mistral', { userAgent: ['MistralAI-User'] }),
+  /* OpenCode web fetch tool, seen in live traffic as `OpenCode-User/1.0`. */
+  entry('OpenCode', 'fetcher', 'Anomaly', { userAgent: ['OpenCode-User'] }),
   /* DuckDuckGo, https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot: real-time fetches for an answer, never training; Cloudflare files it as an AI Assistant. */
   entry('DuckDuckGo Assist', 'fetcher', 'DuckDuckGo', {
     userAgent: ['DuckAssistBot'],
@@ -592,7 +603,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
    * version, since Telegram's preview names it bare (`TelegramBot (like
    * TwitterBot)`); Slack's, https://api.slack.com/robots:
    * `Slackbot-LinkExpanding 1.0`, which "responds to links that Slack users
-   * post", and `Slack-ImgProxy 0.19`, which fetches the images posted.
+   * post", and `Slack-ImgProxy 0.19`, which fetches the images posted; and
+   * Grok Bot's link-preview fetcher, `GrokBot-LinkPreview/1.0`, seen in
+   * live traffic 2026-12-30.
    */
   entry('LinkedInBot', 'crawler', 'LinkedIn', { userAgent: ['LinkedInBot'] }),
   entry('Twitterbot', 'crawler', 'X', { userAgent: ['Twitterbot/'] }),
@@ -601,6 +614,9 @@ export const KNOWN_AGENTS: readonly KnownAgent[] = [
   }),
   entry('Slack-ImgProxy', 'crawler', 'Slack', {
     userAgent: ['Slack-ImgProxy'],
+  }),
+  entry('GrokBot-LinkPreview', 'crawler', 'Anysphere', {
+    userAgent: ['GrokBot-LinkPreview/'],
   }),
 
   // CLIs, each from the source that writes its user agent.

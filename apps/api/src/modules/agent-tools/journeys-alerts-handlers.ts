@@ -10,7 +10,6 @@ import {
 
 import { InvariantViolationError, NotFoundError } from '../../errors/index.js';
 import {
-  UNTRUSTED_NOTICE,
   countOf,
   error,
   field,
@@ -93,9 +92,8 @@ export function createJourneysAlertsToolHandlers(
         const query = journeyFilterQuerySchema.parse(journeyFiltersOf(input));
         const summary = await journeys.summary(context, workspaceId, query);
         return result(
-          `${String(summary.total)} journeys (${String(summary.agents)} by agents). ${UNTRUSTED_NOTICE}`,
+          `${String(summary.total)} journeys (${String(summary.agents)} by agents).`,
           summary,
-          true,
         );
       }
       const query = journeyListQuerySchema.parse(
@@ -107,9 +105,8 @@ export function createJourneysAlertsToolHandlers(
       );
       const page = await journeys.list(context, workspaceId, query);
       return result(
-        `${countOf(page.items, 'journey')} on page ${String(page.page)} of ${String(page.total)} total. ${UNTRUSTED_NOTICE}`,
+        `${countOf(page.items, 'journey')} on page ${String(page.page)} of ${String(page.total)} total.`,
         page,
-        true,
       );
     },
 
@@ -124,15 +121,13 @@ export function createJourneysAlertsToolHandlers(
         );
         if ('movedTo' in inspection) {
           return result(
-            `Journey ${journeyId} was merged into ${inspection.movedTo}. ${UNTRUSTED_NOTICE}`,
+            `Journey ${journeyId} was merged into ${inspection.movedTo}.`,
             inspection,
-            true,
           );
         }
         return result(
-          `Journey ${inspection.journey.id} (${inspection.journey.actor.kind}, ${String(inspection.journey.steps)} steps). ${attributionLine(inspection)} ${UNTRUSTED_NOTICE}`,
+          `Journey ${inspection.journey.id} (${inspection.journey.actor.kind}, ${String(inspection.journey.steps)} steps). ${attributionLine(inspection)}`,
           inspection,
-          true,
         );
       } catch (failure: unknown) {
         if (failure instanceof NotFoundError) return error(failure.message);
@@ -155,11 +150,7 @@ export function createJourneysAlertsToolHandlers(
           { workspaceId, journeyId },
           paging,
         );
-        return result(
-          `${countOf(page.items, 'step')}.${nextPage(page)} ${UNTRUSTED_NOTICE}`,
-          page,
-          true,
-        );
+        return result(`${countOf(page.items, 'step')}.${nextPage(page)}`, page);
       } catch (failure: unknown) {
         if (failure instanceof NotFoundError) return error(failure.message);
         throw failure;
@@ -183,9 +174,8 @@ export function createJourneysAlertsToolHandlers(
           ? alerts.alerts.length
           : alerts.jobs.length + alerts.outside.length;
       return result(
-        `${String(count)} ${count === 1 ? 'alert' : 'alerts'} (${alerts.period}). ${UNTRUSTED_NOTICE}`,
+        `${String(count)} ${count === 1 ? 'alert' : 'alerts'} (${alerts.period}).`,
         alerts,
-        true,
       );
     },
 
@@ -205,9 +195,8 @@ export function createJourneysAlertsToolHandlers(
           query,
         );
         return result(
-          `Stop ${stop.stopId}: ${String(stop.stopped)} stopped (${query.period}). ${UNTRUSTED_NOTICE}`,
+          `Stop ${stop.stopId}: ${String(stop.stopped)} stopped (${query.period}).`,
           stop,
-          true,
         );
       } catch (failure: unknown) {
         if (failure instanceof NotFoundError) return error(failure.message);
@@ -232,9 +221,8 @@ export function createJourneysAlertsToolHandlers(
           query,
         );
         return result(
-          `${countOf(page.items, 'journey')}.${nextPage(page)} ${UNTRUSTED_NOTICE}`,
+          `${countOf(page.items, 'journey')}.${nextPage(page)}`,
           page,
-          true,
         );
       } catch (failure: unknown) {
         if (failure instanceof NotFoundError) return error(failure.message);

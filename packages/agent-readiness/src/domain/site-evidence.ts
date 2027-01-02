@@ -209,29 +209,66 @@ export function siteEvidence(bundle: CaptureBundle): SiteEvidence {
   };
 }
 
+function evidenceHeader(
+  evidence: SiteEvidence & { homepage: { readable: true } },
+  quote: (text: string) => string,
+): readonly string[] {
+  const { site, codeFacts, homepage } = evidence;
+  const found = (url: string | null, what: string) =>
+    url ? `${what} at ${quote(url)}` : `no ${what} found`;
+  return [
+    `Site: ${quote(site)}`,
+    `Homepage: HTTP ${String(homepage.status)} at ${quote(homepage.url)}`,
+    `Facts checked by code:\n- ${found(codeFacts.openapi, 'OpenAPI description')}\n- ${found(codeFacts.graphql, 'GraphQL endpoint answering introspection')}`,
+  ];
+}
+
+function homepageLinksSection(
+  homepage: Extract<Homepage, { readable: true }>,
+  quote: (text: string) => string,
+): string {
+  return `Homepage links (anchor text -> URL):\n${
+    homepage.links.length
+      ? homepage.links
+          .map(
+            (l) =>
+              `${l.text ? quote(l.text) : '(no text)'} -> ${quote(l.href)}`,
+          )
+          .join('\n')
+      : '(none)'
+  }`;
+}
+
 /**
  * The evidence a model reads for each question, in the measured format: the
  * site, the homepage's status, the facts code found, the homepage's text and
- * its links. Only for a readable homepage.
+ * its links. Only for a readable homepage. When `quote` is given, it runs on
+ * every value read from the site while leaving the section markers and ` -> `
+ * separators intact.
  */
 export function modelInput(
   evidence: SiteEvidence & { homepage: { readable: true } },
+  quote: (text: string) => string = (text) => text,
 ): string {
-  const { site, codeFacts, homepage } = evidence;
-  const found = (url: string | null, what: string) =>
-    url ? `${what} at ${url}` : `no ${what} found`;
   return [
-    `Site: ${site}`,
-    `Homepage: HTTP ${String(homepage.status)} at ${homepage.url}`,
-    `Facts checked by code:\n- ${found(codeFacts.openapi, 'OpenAPI description')}\n- ${found(codeFacts.graphql, 'GraphQL endpoint answering introspection')}`,
-    `Homepage visible text:\n${homepage.text}`,
-    `Homepage links (anchor text -> URL):\n${
-      homepage.links.length
-        ? homepage.links
-            .map((l) => `${l.text || '(no text)'} -> ${l.href}`)
-            .join('\n')
-        : '(none)'
-    }`,
+    ...evidenceHeader(evidence, quote),
+    `Homepage visible text:\n${quote(evidence.homepage.text)}`,
+    homepageLinksSection(evidence.homepage, quote),
+  ].join('\n\n');
+}
+
+/**
+ * The evidence `public-api-docs` reads: the site, the homepage's status, the
+ * facts code found and the homepage's real links, without visible page text.
+ * Only for a readable homepage.
+ */
+export function linkInput(
+  evidence: SiteEvidence & { homepage: { readable: true } },
+  quote: (text: string) => string = (text) => text,
+): string {
+  return [
+    ...evidenceHeader(evidence, quote),
+    homepageLinksSection(evidence.homepage, quote),
   ].join('\n\n');
 }
 

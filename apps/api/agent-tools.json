@@ -10,6 +10,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationExecutionComparison"
     ],
@@ -75,6 +76,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationCompetitorComparison"
     ],
@@ -133,6 +135,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationAnalyticsContext",
       "getSimulationAnalyticsReport",
@@ -254,6 +257,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listSimulationAnalyticsRuns"
     ],
@@ -449,6 +453,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listSimulationAnalyticsReasons"
     ],
@@ -605,6 +610,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getAgentToolSummary",
       "getAgentToolUsage",
@@ -717,6 +723,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getAgentToolPayload"
     ],
@@ -753,6 +760,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listJourneys",
       "getJourneySummary"
@@ -906,6 +914,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getJourneyInspection"
     ],
@@ -942,6 +951,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listJourneySteps"
     ],
@@ -990,6 +1000,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listJourneyAlerts"
     ],
@@ -1050,6 +1061,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getJourneyAlertStop"
     ],
@@ -1094,6 +1106,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listJourneyAlertStopJourneys"
     ],
@@ -1150,6 +1163,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listMyOrganizations"
     ],
@@ -1184,6 +1198,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listWorkspaces",
       "getMyContext"
@@ -1219,6 +1234,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getGetStartedChecklist"
     ],
@@ -1246,6 +1262,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getAgentReadinessSettings"
     ],
@@ -1273,6 +1290,7 @@
       "openWorldHint": true
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "updateAgentReadinessSettings"
     ],
@@ -1341,6 +1359,7 @@
       "openWorldHint": true
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "startAgentReadinessScan"
     ],
@@ -1360,7 +1379,7 @@
   {
     "name": "readiness_list_scans",
     "title": "List readiness scans",
-    "description": "Lists the workspace's readiness scans, newest first, with how each was started (scheduled, scan_now, settings_saved). state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out or stopped when the scan ended by itself, else null; surfaces are the URLs it was given. Read one's result with readiness_get_scan.",
+    "description": "Lists the workspace's readiness scans, newest first, with how each was started (scheduled, scan_now, settings_saved). state is waiting (no worker has it yet), running, scoring, or ended; ending is finished, failed, interrupted, or sign_in_required (the scanned MCP server or MCP App asks for sign-in, so nothing could be read) once it ended, with endingCause in the words of what ended it; score, a whole number out of 100, only when it finished; coverage is done, budget_ran_out, limit_reached or stopped when the scan ended by itself, else null; surfaces are the URLs it was given. Read one's result with readiness_get_scan.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -1368,6 +1387,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listAgentReadinessScans"
     ],
@@ -1407,6 +1427,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getAgentReadinessScan"
     ],
@@ -1450,6 +1471,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getAgentReadinessResourceMap"
     ],
@@ -1513,6 +1535,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getAgentReadinessEvidence"
     ],
@@ -1560,6 +1583,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "compareAgentReadinessScans"
     ],
@@ -1601,6 +1625,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "createAgentReadinessFixPrompt"
     ],
@@ -1646,6 +1671,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listRecommendations"
     ],
@@ -1710,6 +1736,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getRecommendation"
     ],
@@ -1745,6 +1772,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listPrChecks"
     ],
@@ -1799,6 +1827,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getPrCheck"
     ],
@@ -1834,6 +1863,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getPrCheckFileDraft"
     ],
@@ -1869,6 +1899,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listSimulationRuns"
     ],
@@ -1980,6 +2011,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getSimulationRunsSummary"
     ],
@@ -2051,6 +2083,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationRun",
       "listSimulationRunAttempts",
@@ -2095,6 +2128,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationRunLogs",
       "getSimulationRunLiveLog"
@@ -2169,6 +2203,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationRunNetwork"
     ],
@@ -2222,6 +2257,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationRunJourney"
     ],
@@ -2263,6 +2299,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getSimulationRunDiff",
       "getSimulationRunDiffFile"
@@ -2316,6 +2353,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listSimulationRunFiles"
     ],
@@ -2362,6 +2400,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listWorkspaceSimulationAgentModels"
     ],
@@ -2389,6 +2428,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listSimulationAgentModels"
     ],
@@ -2410,6 +2450,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listSimulationStarterRepositories"
     ],
@@ -2444,6 +2485,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getSimulationSettings"
     ],
@@ -2471,6 +2513,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listScenarios"
     ],
@@ -2559,6 +2602,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getScenario",
       "listScenarioVersions"
@@ -2615,6 +2659,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getScenarioOptions"
     ],
@@ -2642,6 +2687,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "createScenario"
     ],
@@ -2826,6 +2872,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "updateScenario"
     ],
@@ -3161,6 +3208,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listJourneyWorkflowAttempts"
     ],
@@ -3209,6 +3257,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getWorkflowPerformance"
     ],
@@ -3281,6 +3330,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getPluginPerformance"
     ],
@@ -3348,6 +3398,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getWorkflowAttempt"
     ],
@@ -3395,6 +3446,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listPlugins"
     ],
@@ -3434,6 +3486,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getPlugin"
     ],
@@ -3469,6 +3522,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getConnectorUsage"
     ],
@@ -3504,6 +3558,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listPluginInspections",
       "getPluginInspection"
@@ -3557,6 +3612,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getWorkflowTracking",
       "listAttemptNamespaces"
@@ -3605,6 +3661,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listWorkflows",
       "getWorkflowOptions"
@@ -3686,6 +3743,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getWorkflow"
     ],
@@ -3721,6 +3779,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getWorkflowLastAttempt"
     ],
@@ -3756,6 +3815,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listTopics"
     ],
@@ -3795,6 +3855,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listTags"
     ],
@@ -3834,6 +3895,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "getBrandVault",
       "getBrandVaultVersion"
@@ -3896,6 +3958,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "getAccess"
     ],
@@ -3923,6 +3986,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listFeedbackProjects"
     ],
@@ -3979,6 +4043,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "getFeedbackProject"
     ],
@@ -4014,6 +4079,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "third_party",
     "covers": [
       "listFeedbackReports"
     ],
@@ -4061,6 +4127,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "listFeedbackPlacements"
     ],
@@ -4096,6 +4163,7 @@
       "openWorldHint": true
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "runScenariosBulk"
     ],
@@ -4172,6 +4240,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "setScenarioAgentModels"
     ],
@@ -4230,6 +4299,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "pauseScenarios"
     ],
@@ -4275,6 +4345,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "updateSimulationSettings"
     ],
@@ -4316,6 +4387,7 @@
       "openWorldHint": true
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "runScenario"
     ],
@@ -4366,6 +4438,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "createTopic"
     ],
@@ -4407,6 +4480,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "updateTopic"
     ],
@@ -4453,6 +4527,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "createTag"
     ],
@@ -4489,6 +4564,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "updateTag"
     ],
@@ -4531,6 +4607,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "pauseWorkflows"
     ],
@@ -4576,6 +4653,7 @@
       "openWorldHint": true
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "addWorkflowJob",
       "createWorkflow"
@@ -4665,6 +4743,7 @@
       "openWorldHint": true
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "updateWorkflow"
     ],
@@ -5576,6 +5655,7 @@
       "openWorldHint": true
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "regenerateWorkflow"
     ],
@@ -5611,6 +5691,7 @@
       "openWorldHint": true
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "changeWorkflowSurface"
     ],
@@ -5666,6 +5747,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "checkWorkflowReadiness"
     ],
@@ -5707,6 +5789,7 @@
       "openWorldHint": true
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "requestPluginInspection"
     ],
@@ -5742,6 +5825,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "createBrandVaultCompetitor"
     ],
@@ -5794,6 +5878,7 @@
       "openWorldHint": false
     },
     "role": "member",
+    "content": "workspace",
     "covers": [
       "submitFeedbackReport"
     ],
@@ -5870,6 +5955,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "third_party",
     "covers": [
       "getSdkSetupLocalPlan"
     ],
@@ -5913,6 +5999,7 @@
       "openWorldHint": false
     },
     "role": "admin",
+    "content": "workspace",
     "covers": [
       "reportSdkSetupLocalRun"
     ],

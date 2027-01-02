@@ -167,6 +167,60 @@ describe('sessions with no idle timeout of their own', () => {
     ]);
     expect(partition(visit)).toEqual([['a', 'b']]);
   });
+
+  // Fails if a long-lived Streamable HTTP GET SSE span on an MCP session
+  // extends the session's active watermark to its end: calls hours apart
+  // would collapse into one journey instead of breaking after 30 idle minutes.
+  it('joins an MCP HTTP GET stream by its start without extending the idle watermark', () => {
+    const hour = 60 * MINUTE;
+    const session = {
+      id: `${MCP_SESSION_PREFIX}h1:2026-01-01`,
+      previousId: null,
+    };
+    const linkage = linked([
+      event('call-1', 0, {
+        surface: 'mcp',
+        kind: 'tool.call',
+        session,
+        end: 100,
+      }),
+      event('sse', 1_000, {
+        surface: 'http',
+        kind: 'http.request',
+        session,
+        end: 10 * hour,
+        http: {
+          method: 'GET',
+          host: 'api.example.com',
+          path: '/mcp',
+          status: 200,
+          location: null,
+          contentType: null,
+          linksOut: [],
+          requestBytes: null,
+          responseBytes: null,
+          tool: null,
+        },
+      }),
+      event('call-2', 5 * hour, {
+        surface: 'mcp',
+        kind: 'tool.call',
+        session,
+        end: 5 * hour + 100,
+      }),
+      event('call-3', 10 * hour, {
+        surface: 'mcp',
+        kind: 'tool.call',
+        session,
+        end: 10 * hour + 100,
+      }),
+    ]);
+    expect(partition(linkage)).toEqual([
+      ['call-1', 'sse'],
+      ['call-2'],
+      ['call-3'],
+    ]);
+  });
 });
 
 describe('MCP transport diagnostics', () => {

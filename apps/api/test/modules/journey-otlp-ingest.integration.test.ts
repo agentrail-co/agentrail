@@ -671,10 +671,13 @@ describe('OTLP exporter and lifecycle interoperability', () => {
     });
   });
 
-  // Fails if a database failure is acknowledged or a rollback leaves an event.
+  // Fails if a database failure is acknowledged, a rollback leaves an event, or
+  // a lock timeout or deadlock is answered with a status exporters drop on.
   it.each([
     ['23514', 500],
     ['53300', 503],
+    ['55P03', 503],
+    ['40P01', 503],
   ] as const)(
     'returns protobuf storage failure %s as %s until a clean retry succeeds',
     async (sqlState, status) => {

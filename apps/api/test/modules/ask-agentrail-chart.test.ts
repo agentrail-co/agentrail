@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import type { OrganizationAccessContext } from '../../src/access/access-context-service.js';
 import { result } from '../../src/modules/agent-tools/tool-kit.js';
-import { outcomeText } from '../../src/modules/agent-tools/tool-call.js';
+import {
+  outcomeText,
+  runTool,
+} from '../../src/modules/agent-tools/tool-call.js';
 import {
   chartTool,
   checkChart,
@@ -78,5 +82,30 @@ describe("Ask Agentrail's chart check", () => {
     expect(link('/executions')).toBe(true);
     expect(link('/\\attacker.example/login')).toBe(false);
     expect(link('//attacker.example/login')).toBe(false);
+  });
+
+  // Fails if someone appends the untrusted notice outside outcome.summary or
+  // splits the summary with a blank line: numbersOf slices at summary.length + 2.
+  it('reads numbers from a third_party result run through runTool', async () => {
+    const outcome = await runTool(
+      { content: 'third_party' },
+      () =>
+        Promise.resolve(
+          result('120 calls in the period, 80 the period before.', {
+            current: { calls: 120 },
+            previous: { calls: 80 },
+          }),
+        ),
+      {} as OrganizationAccessContext,
+      {},
+    );
+    if (outcome.kind !== 'result') throw new Error('expected result');
+    const savedResult = {
+      toolUseId: 'toolu_tp',
+      ok: true,
+      summary: outcome.summary,
+      content: outcomeText(outcome),
+    };
+    expect(checkChart(bar([120, 80]), numbersOf([savedResult])).ok).toBe(true);
   });
 });

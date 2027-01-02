@@ -3,6 +3,7 @@ import type {
   CaptureBundle,
   Observation,
 } from '@agentrail/readiness-contracts';
+import { parsedOnce } from '../../domain/parse-once.js';
 import { parseRobots } from './robots.js';
 import {
   readabilityHeuristic,
@@ -19,12 +20,13 @@ class XmlStop extends Error {
   }
 }
 // The whole file is read: a large real sitemap is still one sitemap.
-export function parseSitemap(text: string): {
-  state: 'complete' | 'invalid' | 'unsupported' | 'truncated';
-  kind: 'urls' | 'index';
-  locations: string[];
+export const parseSitemap = parsedOnce(readSitemap);
+function readSitemap(text: string): {
+  readonly state: 'complete' | 'invalid' | 'unsupported' | 'truncated';
+  readonly kind: 'urls' | 'index';
+  readonly locations: readonly string[];
   /** Each entry's `<lastmod>` as written, in order; null when it has none. */
-  lastmods: (string | null)[];
+  readonly lastmods: readonly (string | null)[];
 } {
   let state: 'complete' | 'invalid' | 'unsupported' | 'truncated' = 'complete';
   let kind: 'urls' | 'index' = 'urls';

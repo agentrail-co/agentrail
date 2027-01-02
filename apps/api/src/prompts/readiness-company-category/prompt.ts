@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { xmlText } from '../../domain/xml-text.js';
+
 /**
  * The prompt that names and categorises a community company from the homepage its public scan read. Claude Haiku 4.5 was the
  * most accurate and the steadiest of three models in the category lab
@@ -64,14 +66,6 @@ export function companyCategoryOutputSchema(names: readonly string[]) {
   };
 }
 
-/** XML text: the characters that would end a tag early are escaped. */
-function escaped(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-}
-
 /** The user message: the homepage first, then the categories and the task. */
 export function companyCategoryMessage(input: {
   readonly domain: string;
@@ -82,18 +76,18 @@ export function companyCategoryMessage(input: {
     readonly description: string | null;
   }[];
 }): string {
-  return `<domain>${escaped(input.domain)}</domain>
-<homepage_title>${escaped(input.title)}</homepage_title>
+  return `<domain>${xmlText(input.domain)}</domain>
+<homepage_title>${xmlText(input.title)}</homepage_title>
 <homepage_text>
-${escaped(input.text)}
+${xmlText(input.text)}
 </homepage_text>
 
 <categories>
 ${input.categories
   .map(({ name, description }) =>
     description
-      ? `- ${escaped(name)}: ${escaped(description)}`
-      : `- ${escaped(name)}`,
+      ? `- ${xmlText(name)}: ${xmlText(description)}`
+      : `- ${xmlText(name)}`,
   )
   .join('\n')}
 </categories>

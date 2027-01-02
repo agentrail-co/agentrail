@@ -123,6 +123,20 @@ function declaredProgram(steps: readonly ActorStep[]): string | null {
   return null;
 }
 
+/** A browser with no window: no person can have used a page in it. */
+const HEADLESS_BROWSER = /HeadlessChrome\//iu;
+
+/**
+ * Who drove a step's page, as far as its browser allows: a person's verdict
+ * from a headless browser is a script moving the pointer well, so it says
+ * nothing. Software's verdict stands on any browser.
+ */
+function driverOf({ actor, driver }: ActorStep): JourneyStepDriver | null {
+  return driver === 'person' && HEADLESS_BROWSER.test(actor.userAgent ?? '')
+    ? null
+    : driver;
+}
+
 function onLibrary(step: ActorStep): boolean {
   return libraryOf(step.actor.userAgent) !== null;
 }
@@ -201,7 +215,7 @@ function onlyItsOwnWord(steps: readonly ActorStep[]): boolean {
     signedName(steps) === null &&
     !signedInOf(steps) &&
     steps.every(
-      ({ actor, driver }) => actor.verifiedBot === null && driver !== 'person',
+      (step) => step.actor.verifiedBot === null && driverOf(step) !== 'person',
     )
   );
 }
@@ -440,7 +454,7 @@ export function actorOf(
   const name = nameInSteps(steps);
   const signedIn = signedInOf(steps);
   const observed = new Set(
-    steps.flatMap(({ driver }) => (driver === null ? [] : [driver])),
+    steps.map(driverOf).filter((driver) => driver !== null),
   );
   const signed = signedName(steps);
   // Under a credential, a verified signature still names the agent better

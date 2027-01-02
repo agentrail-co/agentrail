@@ -93,6 +93,17 @@ export interface RecoveryContext {
     errorCode: string,
   ) => Promise<void>;
 
+  /**
+   * Fails an operation whose end is known, `outcome_unknown` included, which
+   * `fail` leaves to an operator: the provider's own state proves it never
+   * took effect, or a newer decision of ours has replaced it.
+   */
+  readonly failSettled: (
+    operation: AuthSyncOperation,
+    ownerToken: string,
+    errorCode: string,
+  ) => Promise<void>;
+
   readonly finalizeInvitation: (
     operation: AuthSyncOperation,
     ownerToken: string,

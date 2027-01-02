@@ -37,6 +37,7 @@ import {
   evidencePrefix,
   SCAN_BUDGET_SECONDS,
   SCORING_FAILED_CAUSE,
+  PUBLIC_SCAN_LIMITS,
 } from './scan-policy.js';
 import {
   PUBLIC_SCAN_ENDED,
@@ -76,7 +77,14 @@ class ReadinessScoringHandoffError extends Error {
  * budget and a buffer, and only a report after that is refused (`lost`).
  */
 export interface ReadinessExecutionService {
-  claim(input: AgentReadinessClaimRequest): Promise<AgentReadinessAssignment[]>;
+  /**
+   * `readsLimits`: the worker reads an assignment's `limits`. One deployed
+   * before them refuses a field it does not know, so it is handed none.
+   */
+  claim(
+    input: AgentReadinessClaimRequest,
+    worker?: { readonly readsLimits: boolean },
+  ): Promise<AgentReadinessAssignment[]>;
   report(input: AgentReadinessReport): Promise<AgentReadinessReportResponse>;
   /**
    * What a capture read. The request is locked by its own id and ended with
@@ -109,6 +117,7 @@ async function claimFrom<Ref extends ScanRef>(
     claimKey: string | null;
     limit: number;
     now: Date;
+    readsLimits: boolean;
   },
 ): Promise<AgentReadinessScanAssignment[]> {
   const scans = await lifecycle.claimWaiting(tx, input.limit);
@@ -130,12 +139,15 @@ async function claimFrom<Ref extends ScanRef>(
     budgetSeconds: SCAN_BUDGET_SECONDS,
     now: input.now,
   });
-  return claimed.map(({ ref, surfaces: own }) => scanAssignment(ref, own));
+  return claimed.map(({ ref, surfaces: own }) =>
+    scanAssignment(ref, own, input.readsLimits),
+  );
 }
 
 function scanAssignment(
   ref: ScanRef,
   surfaces: readonly ScanSurface[],
+  readsLimits: boolean,
 ): AgentReadinessScanAssignment {
   return {
     kind: 'scan',
@@ -146,6 +158,9 @@ function scanAssignment(
       url: surface.url,
     })),
     budgetSeconds: SCAN_BUDGET_SECONDS,
+    ...(ref.owner === 'public' && readsLimits
+      ? { limits: PUBLIC_SCAN_LIMITS }
+      : {}),
     evidencePrefix: evidencePrefix(ref),
   };
 }
@@ -170,13 +185,18 @@ function captureAssignment(request: {
 async function claimedWith(
   tx: DatabaseExecutor,
   input: { workerId: string; claimKey: string },
+  readsLimits: boolean,
 ): Promise<AgentReadinessAssignment[]> {
   const workspace = await workspaceScanLifecycle.claimedWith(tx, input);
   const platform = await publicScanLifecycle.claimedWith(tx, input);
   const captures = await captureRequestsClaimedWith(tx, input.claimKey);
   return [
-    ...workspace.map(({ ref, surfaces }) => scanAssignment(ref, surfaces)),
-    ...platform.map(({ ref, surfaces }) => scanAssignment(ref, surfaces)),
+    ...workspace.map(({ ref, surfaces }) =>
+      scanAssignment(ref, surfaces, readsLimits),
+    ),
+    ...platform.map(({ ref, surfaces }) =>
+      scanAssignment(ref, surfaces, readsLimits),
+    ),
     ...captures.map(captureAssignment),
   ];
 }
@@ -256,17 +276,18 @@ export function createReadinessExecutionService(deps: {
   const now = deps.now ?? (() => new Date());
 
   return {
-    claim: (input) =>
+    claim: (input, { readsLimits } = { readsLimits: false }) =>
       deps.database.transaction().execute(async (tx) => {
         // The worker gave up on a claim with this key (it timed out) that
         // may have committed, or may still be open: the lock waits for it,
         // then it is answered with what it took, nothing more.
         if (input.claimKey !== undefined) {
           await lockClaimKey(tx, input.claimKey);
-          const held = await claimedWith(tx, {
-            workerId: input.workerId,
-            claimKey: input.claimKey,
-          });
+          const held = await claimedWith(
+            tx,
+            { workerId: input.workerId, claimKey: input.claimKey },
+            readsLimits,
+          );
           if (held.length > 0) return held;
         }
         const claimKey = input.claimKey ?? null;
@@ -276,6 +297,7 @@ export function createReadinessExecutionService(deps: {
           claimKey,
           limit: input.capacity,
           now: at,
+          readsLimits,
         });
         const room = input.capacity - workspace.length;
         if (room === 0) return workspace;
@@ -284,6 +306,7 @@ export function createReadinessExecutionService(deps: {
           claimKey,
           limit: room,
           now: at,
+          readsLimits,
         });
         const left = room - platform.length;
         if (left === 0) return [...workspace, ...platform];

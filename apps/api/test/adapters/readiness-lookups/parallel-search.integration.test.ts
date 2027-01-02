@@ -156,3 +156,62 @@ it('reads a result without a title', async () => {
     },
   );
 });
+
+/**
+ * Parallel Search request contract against `/v1/search` with `mode: 'fast'`.
+ *
+ * Fails if someone reverts to `/v1beta/search`, drops `mode: 'fast'` (paying
+ * 5x for default `advanced` excerpts we discard), re-adds the legacy
+ * `parallel-beta` header, or puts `max_results` at the top level (which
+ * `/v1/search` rejects with HTTP 422).
+ */
+it('calls /v1/search in fast mode with advanced_settings.max_results', async () => {
+  let receivedMethod: string | undefined;
+  let receivedUrl: string | undefined;
+  let receivedBetaHeader: string | string[] | undefined;
+  let receivedBody: unknown;
+  const server = createServer((request, response) => {
+    receivedMethod = request.method;
+    receivedUrl = request.url;
+    receivedBetaHeader = request.headers['parallel-beta'];
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      receivedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          search_id: 'search-example-2',
+          results: [{ url: 'https://mailer.example.com/', title: 'Mailer' }],
+        }),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const answer = await createParallelSearch({
+      apiKey: 'test-key',
+      requestTimeoutMs: 5_000,
+      baseUrl: `http://127.0.0.1:${String(port)}/`,
+    })['brand-search']({
+      domain: 'mailer.example.com',
+      brand: 'mailer',
+      productTerm: 'email API',
+    });
+    expect(answer).toEqual({
+      asked: 'mailer email API',
+      results: [{ url: 'https://mailer.example.com/', title: 'Mailer' }],
+    });
+    expect(receivedMethod).toBe('POST');
+    expect(receivedUrl).toBe('/v1/search');
+    expect(receivedBetaHeader).toBeUndefined();
+    expect(receivedBody).toEqual({
+      search_queries: ['mailer email API'],
+      mode: 'fast',
+      advanced_settings: { max_results: 10 },
+    });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

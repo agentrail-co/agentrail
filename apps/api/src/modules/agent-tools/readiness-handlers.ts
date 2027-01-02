@@ -18,7 +18,6 @@ import {
   offsetOf,
   required,
   result,
-  UNTRUSTED_NOTICE,
   workspaceResolver,
   type AgentToolServices,
   type ToolHandler,
@@ -221,11 +220,9 @@ export function createReadinessToolHandlers(
         (detail) =>
           result(
             detail.result
-              ? `Readiness scan ${scan.scanId}: score ${String(detail.result.score)} (${detail.result.grade}), ${countOf(detail.result.findings, 'finding')}. ${UNTRUSTED_NOTICE}`
+              ? `Readiness scan ${scan.scanId}: score ${String(detail.result.score)} (${detail.result.grade}), ${countOf(detail.result.findings, 'finding')}.`
               : `Readiness scan ${scan.scanId} is ${detail.scan.state} and has no result yet.`,
             input.view === 'summary' ? scanSummary(detail) : detail,
-            // Resource URLs and ending causes come from the scanned site.
-            true,
           ),
       );
     },
@@ -246,9 +243,8 @@ export function createReadinessToolHandlers(
         },
         (map) =>
           result(
-            `${countOf(map.items, 'row')} of ${String(map.total)}.${nextPage(map)} ${UNTRUSTED_NOTICE}`,
+            `${countOf(map.items, 'row')} of ${String(map.total)}.${nextPage(map)}`,
             map,
-            true,
           ),
       );
     },
@@ -265,9 +261,8 @@ export function createReadinessToolHandlers(
         (observation) => {
           const window = evidenceWindow(observation, from);
           return result(
-            `Evidence ${evidenceId}, from character ${String(from)}.${window.nextCursor === null ? '' : ' More remain: pass the returned nextCursor as cursor to read on.'} ${UNTRUSTED_NOTICE}`,
+            `Evidence ${evidenceId}, from character ${String(from)}.${window.nextCursor === null ? '' : ' More remain: pass the returned nextCursor as cursor to read on.'}`,
             window,
-            true,
           );
         },
       );
@@ -287,9 +282,8 @@ export function createReadinessToolHandlers(
         },
         (comparison) =>
           result(
-            `From ${from} to ${to}: score ${String(comparison.fromScore)} to ${String(comparison.toScore)}${comparison.methodsDiffer ? ' (scored by different methods)' : `, ${countOf(comparison.checkChanges, 'check')} changed`}; findings: ${String(comparison.appeared.length)} appeared, ${String(comparison.disappeared.length)} disappeared, ${String(comparison.changed.length)} changed, ${String(comparison.notCompared.length)} not compared. ${UNTRUSTED_NOTICE}`,
+            `From ${from} to ${to}: score ${String(comparison.fromScore)} to ${String(comparison.toScore)}${comparison.methodsDiffer ? ' (scored by different methods)' : `, ${countOf(comparison.checkChanges, 'check')} changed`}; findings: ${String(comparison.appeared.length)} appeared, ${String(comparison.disappeared.length)} disappeared, ${String(comparison.changed.length)} changed, ${String(comparison.notCompared.length)} not compared.`,
             comparison,
-            true,
           ),
       );
     },
@@ -303,11 +297,9 @@ export function createReadinessToolHandlers(
           notScored: `Readiness scan ${scan.scanId} ${NOT_SCORED}`,
         },
         (prompt) =>
-          result(
-            `A fix prompt for ${countOf(findingIds, 'finding')}. What the scan captured is quoted in it as untrusted evidence, and it says so.`,
-            { prompt },
-            true,
-          ),
+          result(`A fix prompt for ${countOf(findingIds, 'finding')}.`, {
+            prompt,
+          }),
       );
     },
   };

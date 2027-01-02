@@ -52,6 +52,7 @@ const simulations: AgentTool[] = [
       'Starts one run on each runnable linked agent model for each selected scenario, including paused workflows and scenarios. Returns run IDs and reasons for skipped scenarios, or a conflict with the distinct reasons if nothing can run. Reusing an idempotency key with the same selection and mcpSetting returns the original outcome.',
     annotations: LAUNCHES,
     role: 'member',
+    content: 'workspace',
     chat: false,
     input: z.strictObject({
       workspaceId: workspaceField,
@@ -77,6 +78,7 @@ const simulations: AgentTool[] = [
       'Replaces the linked agent models for the selected visible scenarios or for the visible scenarios belonging to the selected workflows. Returns the updated scenario IDs.',
     annotations: OVERWRITES,
     role: 'member',
+    content: 'workspace',
     chat: false,
     input: z.strictObject({
       workspaceId: workspaceField,
@@ -95,6 +97,7 @@ const simulations: AgentTool[] = [
       'Pauses or resumes scheduled runs and journey-alert replays for these scenarios. Returns the IDs that changed and the IDs already in the requested state.',
     annotations: OVERWRITES,
     role: 'member',
+    content: 'workspace',
     chat: false,
     input: z.strictObject({
       workspaceId: workspaceField,
@@ -113,6 +116,7 @@ const simulations: AgentTool[] = [
       "Changes the workspace's schedule settings and returns them. Pass samples, cadence, or both; a call with neither is refused.",
     annotations: OVERWRITES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({
@@ -134,6 +138,7 @@ const simulations: AgentTool[] = [
       "Starts exactly one run of one scenario now, on the agentModelId given, which must be one of the scenario's agentModelIds. Spends one model run. With mcpSetting preinstalled, the product's MCP servers from the Brand Vault are set up in the agent's own configuration before it starts; with found, the default and what every scheduled run does, the agent has to find and add them itself. Refused when the scenario's workflow is not ready, its starting project is still being prepared, it does not run on the agent model named or that agent model can no longer be launched, or preinstalled was asked for and the product's MCP servers cannot be preinstalled, such as none in the Brand Vault, one that signs in with OAuth, or one that needs a key the run is not given; the refusal says why. Returns the run's id, agent and model in runs; follow it with simulations_get_run. A found run counts toward the scenario's samples for the current period, so the schedule starts one fewer; a preinstalled run does not.",
     annotations: LAUNCHES,
     role: 'member',
+    content: 'workspace',
     chat: true,
     input: z
       .object({
@@ -164,6 +169,7 @@ const definitions: AgentTool[] = [
       'Adds a topic to the workspace, with its name and optional description, and returns it.',
     annotations: CREATES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({
@@ -182,6 +188,7 @@ const definitions: AgentTool[] = [
     description: `Changes the name or description of one topic. ${updateNote}`,
     annotations: OVERWRITES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -204,6 +211,7 @@ const definitions: AgentTool[] = [
       'Adds a tag, a label that groups work across topics, and returns it with the slug derived from its name.',
     annotations: CREATES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({
@@ -222,6 +230,7 @@ const definitions: AgentTool[] = [
       'Renames one tag and returns it; its slug is derived again from the new name.',
     annotations: OVERWRITES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({
@@ -265,6 +274,7 @@ const workflows: AgentTool[] = [
       'Pauses or resumes scheduled runs and journey-alert replays for these workflows. Returns the IDs that changed and the IDs already in the requested state. A scenario with its own pause stays paused when its workflow resumes.',
     annotations: OVERWRITES,
     role: 'member',
+    content: 'workspace',
     chat: false,
     input: z.strictObject({
       workspaceId: workspaceField,
@@ -283,6 +293,7 @@ const workflows: AgentTool[] = [
       'Adds a job, said in one sentence in the person\'s own words ("export the list of bounced emails"): one workflow on each surface the job is tried on. Agentrail writes its goal at once and asks for the job to be tried on each surface; each workflow\'s steps are written from what its attempt recorded. Never write steps yourself. Without surfaces, every surface the product has in its Brand Vault. A surface where the job already has a workflow returns that one (added: false). Returns each workflow as evaluations_get_workflow does.',
     annotations: LAUNCHES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -311,6 +322,7 @@ const workflows: AgentTool[] = [
       'Saves a new immutable definition of a workflow. Send the complete definition. baseVersionId must be the version in use read with evaluations_get_workflow, or the edit is refused. Past runs keep the definition they used.',
     annotations: OVERWRITES_AND_LAUNCHES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -339,6 +351,7 @@ const workflows: AgentTool[] = [
       "Asks Agentrail to try the workflow's job again on its surface; a new definition is written when that attempt finds more than the workflow has. A workflow from before workflows had a surface is drafted again from the Brand Vault instead. Returns requested: true at once. A definition a person wrote stays in use and nothing is written beside it; otherwise a ready definition stays in use until a new one passes, and with none ready a new one is used as soon as it is written. A workflow that names no job is refused: edit it with evaluations_update_workflow.",
     annotations: LAUNCHES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({ workspaceId: workspaceField, workflowId: workflowField })
@@ -352,6 +365,7 @@ const workflows: AgentTool[] = [
       "Moves a workflow's job to another surface of its product (api, cli, mcp_server or web_app, as the product has in its Brand Vault), and asks Agentrail to try the job there. Its steps were the old surface's, so the workflow keeps only its goal until that attempt writes new ones; its last attempt is the newest one on the new surface (null when there is none). Getting started cannot be moved. Agentrail will not add the job back on the old surface. Refused when the job already has a workflow on that surface (use that one) or the workflow names no job. Returns the workflow as evaluations_get_workflow does.",
     annotations: OVERWRITES_AND_LAUNCHES,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -372,6 +386,7 @@ const workflows: AgentTool[] = [
       "Reads what Agentrail's last attempt at a workflow's job met: done, found where it is done, stopped by the product (with the product's sentence), or not made; null when none has a result yet. Starts nothing.",
     annotations: READ_ONLY,
     role: 'admin',
+    content: 'third_party',
     chat: true,
     input: z
       .object({
@@ -391,6 +406,7 @@ const workflows: AgentTool[] = [
       "Starts a submission check of a plugin's MCP server against its directory's (ChatGPT's or Claude's) submission rules: a runner signs in with the test account saved on Access, reads the server's tools and sign-in metadata and the pages Brand Vault names, and the rules are scored. One runs at a time per plugin: while one is queued or running, this returns that one instead (alreadyRunning: true). Returns the check as evaluations_get_submission_check does; read it again with its id until state is finished or could_not_run. Refused when the plugin has no deployment or chosen MCP server, or its server is at localhost or a private address. It submits nothing to a directory.",
     annotations: LAUNCHES,
     role: 'member',
+    content: 'workspace',
     chat: false,
     input: z
       .object({
@@ -417,6 +433,7 @@ const feedback: AgentTool[] = [
       'Sends the Agentrail team a report about a problem with Agentrail itself: a tool that failed or behaved unexpectedly, or something you needed that Agentrail could not do. It is optional, once per task: describe the task in general terms, without credentials or private conversations. Nothing further is needed after it is sent. It goes to Agentrail, not to this organization, whose audit log records that you sent one; each person may send 30 a minute. Where this server has no project for it, the tool says so.',
     annotations: CREATES,
     role: 'member',
+    content: 'workspace',
     chat: true,
     input: z
       .object(
@@ -458,6 +475,7 @@ const brand: AgentTool[] = [
       "Adds a competitor to the workspace's Brand Vault with its name and website domain, linked to the workspace's company or a specific product line, and publishes the updated Brand Vault snapshot without starting a full research run. A scheme, path and leading www are dropped from domain. Refused when an active competitor already uses that website. Call brand_get_vault first if you want to link it to a specific product entity ID.",
     annotations: CREATES,
     role: 'admin',
+    content: 'workspace',
     chat: true,
     input: z
       .object({

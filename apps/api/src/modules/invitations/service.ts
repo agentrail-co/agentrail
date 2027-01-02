@@ -8,7 +8,10 @@ import {
 } from '../auth-sync-operations/operation-lifecycle.js';
 import { scheduleExternalAuthRecovery } from '../auth-sync-operations/retry-policy.js';
 import { auditWriter } from '../../audit/audit-writer.js';
-import { acceptInvitation } from './accept-invitation.js';
+import {
+  acceptInvitation,
+  acceptPendingInvitation,
+} from './accept-invitation.js';
 import { issueInvitation } from './issue-invitation.js';
 import { createInvitationReadService } from './invitation-read-service.js';
 import { declineInvitation, revokeInvitation } from './restrict-invitation.js';
@@ -27,6 +30,7 @@ export type { InvitationService } from './service-types.js';
 export function createInvitationService({
   database,
   externalAuth,
+  reportFailure,
   notifier = noopInvitationNotifier,
   operations = authSyncOperationLifecycle,
   audits = auditWriter,
@@ -37,6 +41,7 @@ export function createInvitationService({
   const context: InvitationWorkflowContext = {
     database,
     externalAuth,
+    reportFailure,
     notifier,
     operations,
     audits,
@@ -91,6 +96,8 @@ export function createInvitationService({
       issueInvitation(context, identity, orgId, request, idempotencyKey),
     accept: (identity, request, idempotencyKey) =>
       acceptInvitation(context, identity, request, idempotencyKey),
+    acceptPending: (identity, invitationId, idempotencyKey) =>
+      acceptPendingInvitation(context, identity, invitationId, idempotencyKey),
     decline: (identity, invitationId, idempotencyKey) =>
       declineInvitation(context, identity, invitationId, idempotencyKey),
     revoke: (identity, orgId, invitationId, idempotencyKey) =>

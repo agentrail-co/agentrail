@@ -1,10 +1,22 @@
-import type { DatabaseRuntime } from '@agentrail/db';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { sql, type DatabaseRuntime } from '@agentrail/db';
 import { describe, expect, it } from 'vitest';
 
-import { buildApp } from '../../src/app.js';
-import { accessContextService } from '../../src/access/access-context-service.js';
+import {
+  accessContextService,
+  type IdentityContext,
+} from '../../src/access/access-context-service.js';
+import { shareLiveWorkspaceRow } from '../../src/access/access-context-repository.js';
+import { auditWriter, type AuditWriter } from '../../src/audit/audit-writer.js';
+import { createAuthSyncOperationRecoveryService } from '../../src/modules/auth-sync-operations/recovery-service.js';
+import { createAuthTenancySupportService } from '../../src/modules/auth-sync-operations/support-service.js';
 import { createInvitationService } from '../../src/modules/invitations/service.js';
-import type { ApiConfig } from '../../src/plugins/config.js';
+import type { MembershipService } from '../../src/modules/memberships/service-types.js';
+import { createMembershipService } from '../../src/modules/memberships/service.js';
+import { ExternalAuthAdapterError } from '../../src/ports/external-auth-error.js';
+import type { ExternalAuthMembership } from '../../src/ports/external-auth.js';
 import {
   insertActiveOrganizationGraph,
   membershipBuilder,
@@ -14,25 +26,234 @@ import { withApiDatabaseTestFixture } from '../support/database.js';
 import { createExternalAuthStub } from '../support/external-auth.js';
 
 const NOW = new Date('2026-08-16T10:00:00.000Z');
-const config: ApiConfig = {
-  appEnv: 'test',
-  host: '0.0.0.0',
-  port: 3001,
-  corsAllowedOrigins: ['http://localhost:3000'],
-  database: {
-    connectionString: 'postgresql://unused',
-    maxConnections: 1,
-    connectionTimeoutMs: 1_000,
-    idleTimeoutMs: 1_000,
-  },
-};
 
-function databaseWithoutClose(runtime: DatabaseRuntime): DatabaseRuntime {
-  return { ...runtime, close: () => Promise.resolve() };
+type Db = DatabaseRuntime['db'];
+type Graph = Awaited<ReturnType<typeof insertActiveOrganizationGraph>>;
+type Admin = Pick<Graph, 'user' | 'membership'>;
+type Mode = 'leave' | 'remove' | 'demote' | 'promote';
+
+/** Stops the first transaction that arrives, until the test releases it. */
+function pauseOnce() {
+  const reached = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  return {
+    reached: reached.promise,
+    release: released.resolve,
+    arrive: () => {
+      reached.resolve();
+      return released.promise;
+    },
+  };
+}
+
+/** Writes the audit event, then pauses: everything is saved, not committed. */
+function pausedAudits(pause: ReturnType<typeof pauseOnce>): AuditWriter {
+  return {
+    ...auditWriter,
+    append: async (...args) => {
+      const event = await auditWriter.append(...args);
+      await pause.arrive();
+      return event;
+    },
+  };
+}
+
+/** Which came first: the request ended, or it waits for a lock. */
+async function settledOrWaiting(
+  db: Db,
+  request: Promise<unknown>,
+): Promise<'settled' | 'waiting'> {
+  const settled = () => 'settled' as const;
+  const ended = request.then(settled, settled);
+  for (;;) {
+    if ((await Promise.race([ended, sleep(10)])) === 'settled') {
+      return 'settled';
+    }
+    const { rows } = await sql<{ n: number }>`
+      select count(*)::int as n from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    `.execute(db);
+    if (rows[0]!.n > 0) return 'waiting';
+  }
+}
+
+async function activeAdmins(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectFrom('organization_memberships')
+    .innerJoin('users', 'users.id', 'organization_memberships.user_id')
+    .select('users.id')
+    .where('organization_memberships.role', '=', 'admin')
+    .where('organization_memberships.status', '=', 'active')
+    .where('users.status', '=', 'active')
+    .execute();
+  return rows.map(({ id }) => id);
+}
+
+async function disableUser(
+  db: Db,
+  user: Admin['user'],
+  audits: AuditWriter = auditWriter,
+) {
+  const support = createAuthTenancySupportService({
+    database: db,
+    externalAuth: createExternalAuthStub(),
+    audits,
+  });
+  const command = {
+    action: 'disable-user' as const,
+    resourceId: user.id,
+    expectedUpdatedAt: user.updated_at,
+    ticketRef: 'OPS-1',
+    reasonCode: 'account_compromise' as const,
+  };
+  const { planHash } = await support.planDisableUser(command);
+  return support.applyDisableUser({
+    command,
+    operatorRef: 'support@example.com',
+    executionId: randomUUID(),
+    planHash,
+    idempotencyKey: `disable-${user.id}`,
+  });
+}
+
+/** Finishes a promotion the provider made without its answer reaching us. */
+async function recoverPromotion(db: Db, graph: Graph, promoted: Admin) {
+  const recovery = createAuthSyncOperationRecoveryService({
+    database: db,
+    externalAuth: createExternalAuthStub({
+      listMemberships: () =>
+        Promise.resolve([
+          {
+            externalAuthId: promoted.membership.external_auth_id,
+            externalOrgId: graph.organization.external_auth_id!,
+            externalUserId: promoted.user.external_auth_id,
+            role: 'admin',
+            status: 'active',
+            updatedAt: NOW,
+          },
+        ]),
+    }),
+    // Past the wait before a first recovery attempt.
+    now: () => new Date(Date.now() + 10 * 60_000),
+  });
+  const [operationId] = await recovery.claimDueOperations('recovery-run');
+  const summary = await recovery.recover(operationId!, 'recovery-run');
+  expect(summary).toMatchObject({ outcome: 'succeeded' });
+}
+
+/** An organization with two Admins, and requests from either of them. */
+async function withTwoAdmins(
+  run: (input: {
+    db: Db;
+    graph: Graph;
+    first: Admin;
+    second: Admin;
+    service: (options?: {
+      audits?: AuditWriter;
+      providerAnswers?: boolean;
+    }) => MembershipService;
+    act: (
+      service: MembershipService,
+      mode: Mode,
+      input: { actor: Admin; target: Admin },
+    ) => Promise<unknown>;
+  }) => Promise<void>,
+): Promise<void> {
+  await withApiDatabaseTestFixture(
+    async ({ runtime: { db } }) => {
+      const graph = await insertActiveOrganizationGraph(db);
+      const user = await userBuilder().insert(db);
+      const membership = await membershipBuilder({
+        orgId: graph.organization.id,
+        userId: user.id,
+      }).insert(db);
+      const orgId = graph.organization.id;
+      const identityOf = (admin: Admin): IdentityContext => ({
+        principal: {
+          mode: 'direct_user',
+          caller: {
+            type: 'user',
+            externalAuthUserId: admin.user.external_auth_id,
+          },
+          authority: { externalAuthUserId: admin.user.external_auth_id },
+          externalAuthOrgId: graph.organization.external_auth_id!,
+          externalAuthSessionId: `session-${admin.user.id}`,
+          tokenId: `token-${admin.user.id}`,
+          issuedAt: NOW,
+          expiresAt: new Date(NOW.getTime() + 60_000),
+        },
+        userId: admin.user.id,
+        attribution: {
+          caller: { type: 'user', userId: admin.user.id },
+          authorityUserId: admin.user.id,
+          authenticationMode: 'direct_user',
+        },
+      });
+      const second = { user, membership };
+      const answer = (
+        externalMembershipId: string,
+        change: Pick<ExternalAuthMembership, 'role' | 'status'>,
+      ) =>
+        Promise.resolve({
+          externalAuthId: externalMembershipId,
+          externalOrgId: graph.organization.external_auth_id!,
+          externalUserId: [graph, second].find(
+            (admin) =>
+              admin.membership.external_auth_id === externalMembershipId,
+          )!.user.external_auth_id,
+          updatedAt: NOW,
+          ...change,
+        });
+      await run({
+        db,
+        graph,
+        first: graph,
+        second,
+        service: ({ providerAnswers = true, ...options } = {}) =>
+          createMembershipService({
+            database: db,
+            reportFailure: (error) => {
+              throw error;
+            },
+            externalAuth: {
+              deactivateMembership: (id) =>
+                answer(id, { role: 'admin', status: 'inactive' }),
+              updateMembership: ({ externalMembershipId, role }) =>
+                providerAnswers
+                  ? answer(externalMembershipId, { role, status: 'active' })
+                  : Promise.reject(
+                      new ExternalAuthAdapterError('transport_outcome_unknown'),
+                    ),
+            },
+            ...options,
+          }),
+        act: (service, mode, { actor, target }) => {
+          const identity = identityOf(actor);
+          const key = `${mode}-${actor.user.id}`;
+          switch (mode) {
+            case 'leave':
+              return service.leave(identity, orgId, key);
+            case 'remove':
+              return service.remove(identity, orgId, target.membership.id, key);
+            case 'demote':
+            case 'promote':
+              return service.updateRole(
+                identity,
+                orgId,
+                target.membership.id,
+                { role: mode === 'demote' ? 'member' : 'admin' },
+                key,
+              );
+          }
+        },
+      });
+    },
+    { maxConnections: 6 },
+  );
 }
 
 describe('last-admin concurrency', () => {
-  it('rechecks admin authority under the mutation lock before issuing an invitation', async () => {
+  it('rechecks admin authority inside the transaction before issuing an invitation', async () => {
     await withApiDatabaseTestFixture(async ({ runtime }) => {
       const graph = await insertActiveOrganizationGraph(runtime.db, {
         userExternalAuthId: 'external-stale-admin',
@@ -55,6 +276,9 @@ describe('last-admin concurrency', () => {
       };
       const service = createInvitationService({
         database: runtime.db,
+        reportFailure: (error) => {
+          throw error;
+        },
         externalAuth: createExternalAuthStub({
           createInvitation: () => {
             providerCalls += 1;
@@ -120,96 +344,170 @@ describe('last-admin concurrency', () => {
     });
   }, 120_000);
 
-  it('serializes concurrent removals so exactly one active admin remains', async () => {
-    await withApiDatabaseTestFixture(async ({ runtime }) => {
-      const graph = await insertActiveOrganizationGraph(runtime.db, {
-        userExternalAuthId: 'external-admin-one',
-        orgExternalAuthId: 'external-concurrency-org',
+  // Fails if someone drops the turn that removals, demotions and departures
+  // take: each would count the other Admin and both would go through.
+  it.each([
+    { mode: 'leave' as const, refused: 'LAST_ADMIN_REQUIRED' },
+    { mode: 'remove' as const, refused: 'ORGANIZATION_CONTEXT_INVALID' },
+    { mode: 'demote' as const, refused: 'ADMIN_REQUIRED' },
+  ])(
+    'keeps one Admin when two of them $mode at once',
+    async ({ mode, refused }) => {
+      await withTwoAdmins(async ({ db, first, second, service, act }) => {
+        const pause = pauseOnce();
+        const winner = act(service({ audits: pausedAudits(pause) }), mode, {
+          actor: first,
+          target: mode === 'leave' ? first : second,
+        });
+        await pause.reached;
+        const waiting = act(service(), mode, {
+          actor: second,
+          target: mode === 'leave' ? second : first,
+        });
+        await settledOrWaiting(db, waiting);
+        pause.release();
+        await winner;
+        await expect(waiting).rejects.toMatchObject({ code: refused });
+        expect(await activeAdmins(db)).toHaveLength(1);
       });
-      const secondAdmin = await userBuilder({
-        externalAuthId: 'external-admin-two',
-      }).insert(runtime.db);
-      const secondMembership = await membershipBuilder({
-        orgId: graph.organization.id,
-        userId: secondAdmin.id,
-        externalAuthId: 'external-admin-two-membership',
-        role: 'admin',
-      }).insert(runtime.db);
-      const app = await buildApp({
-        config,
-        database: databaseWithoutClose(runtime),
-        authTenant: {
-          accessTokenVerifier: {
-            verifyAccessToken: (token) => {
-              const externalAuthUserId =
-                token === 'admin-one'
-                  ? graph.user.external_auth_id
-                  : secondAdmin.external_auth_id;
-              return Promise.resolve({
-                mode: 'direct_user' as const,
-                caller: { type: 'user' as const, externalAuthUserId },
-                authority: { externalAuthUserId },
-                externalAuthOrgId: graph.organization.external_auth_id!,
-                externalAuthSessionId: `session-${token}`,
-                tokenId: `token-${token}`,
-                issuedAt: new Date('2026-08-16T09:00:00.000Z'),
-                expiresAt: new Date('2026-08-16T11:00:00.000Z'),
-              });
-            },
-          },
-          externalAuth: createExternalAuthStub({
-            deactivateMembership: (externalMembershipId) =>
-              Promise.resolve({
-                externalAuthId: externalMembershipId,
-                externalOrgId: graph.organization.external_auth_id!,
-                externalUserId:
-                  externalMembershipId === graph.membership.external_auth_id
-                    ? graph.user.external_auth_id
-                    : secondAdmin.external_auth_id,
-                role: 'admin',
-                status: 'inactive',
-                updatedAt: NOW,
-              }),
-          }),
-          now: () => NOW,
-        },
+    },
+    120_000,
+  );
+
+  // Fails if someone drops the organization's key share: the person leaving
+  // would count an Admin whose account is being disabled.
+  it('keeps the last Admin while support disables the other', async () => {
+    await withTwoAdmins(async ({ db, first, second, service, act }) => {
+      const pause = pauseOnce();
+      const disabled = disableUser(db, first.user, pausedAudits(pause));
+      await pause.reached;
+      const leaving = act(service(), 'leave', {
+        actor: second,
+        target: second,
       });
-
-      const [first, second] = await Promise.all([
-        app.inject({
-          method: 'DELETE',
-          url: `/v1/organizations/${graph.organization.id}/memberships/${secondMembership.id}`,
-          headers: {
-            authorization: 'Bearer admin-one',
-            'idempotency-key': 'admin-one-removes-two',
-          },
-        }),
-        app.inject({
-          method: 'DELETE',
-          url: `/v1/organizations/${graph.organization.id}/memberships/${graph.membership.id}`,
-          headers: {
-            authorization: 'Bearer admin-two',
-            'idempotency-key': 'admin-two-removes-one',
-          },
-        }),
-      ]);
-
-      expect([first.statusCode, second.statusCode].sort()).toEqual([200, 403]);
-      expect(
-        await runtime.db
-          .selectFrom('organization_memberships')
-          .select('id')
-          .where('org_id', '=', graph.organization.id)
-          .where('role', '=', 'admin')
-          .where('status', '=', 'active')
-          .execute(),
-      ).toHaveLength(1);
-      const rejected = first.statusCode === 403 ? first : second;
-      expect(rejected.json()).toMatchObject({
-        code: 'ORGANIZATION_CONTEXT_INVALID',
+      await settledOrWaiting(db, leaving);
+      pause.release();
+      await disabled;
+      await expect(leaving).rejects.toMatchObject({
+        code: 'LAST_ADMIN_REQUIRED',
       });
-
-      await app.close();
+      expect(await activeAdmins(db)).toEqual([second.user.id]);
     });
   }, 120_000);
+
+  // Fails if someone drops the acting person's key share, or takes it after
+  // the organization's: support locks the account first, so the two deadlock.
+  it('does not deadlock a removal with a change that locks the account first', async () => {
+    await withTwoAdmins(async ({ db, graph, first, second, service, act }) => {
+      const { removed } = await db.transaction().execute(async (support) => {
+        await support
+          .selectFrom('users')
+          .select('id')
+          .where('id', '=', first.user.id)
+          .forUpdate()
+          .execute();
+        const request = act(service(), 'remove', {
+          actor: first,
+          target: second,
+        });
+        await settledOrWaiting(db, request);
+        await support
+          .selectFrom('organizations')
+          .select('id')
+          .where('id', '=', graph.organization.id)
+          .forUpdate()
+          .execute();
+        return { removed: request };
+      });
+      await expect(removed).resolves.toMatchObject({ kind: 'removed' });
+    });
+  }, 120_000);
+
+  // Fails if someone locks the organization's row instead: each job in the
+  // organization holds it shared, and a removal would wait for all of them.
+  it('does not wait for a job that holds the organization', async () => {
+    await withTwoAdmins(async ({ db, first, graph, service, act }) => {
+      await db.transaction().execute(async (job) => {
+        expect(
+          await shareLiveWorkspaceRow(job, {
+            orgId: graph.organization.id,
+            workspaceId: graph.workspace.id,
+          }),
+        ).toBeDefined();
+        const leaving = act(service(), 'leave', {
+          actor: first,
+          target: first,
+        });
+        expect(await settledOrWaiting(db, leaving)).toBe('settled');
+        await leaving;
+      });
+    });
+  }, 120_000);
+
+  // Fails if someone looks for the replay after the access check: the first
+  // request has just ended this person's access, so the second gets a 403.
+  it('answers a departure sent twice at once with its one operation', async () => {
+    await withTwoAdmins(async ({ db, first, service, act }) => {
+      const pause = pauseOnce();
+      const input = { actor: first, target: first };
+      const winner = act(
+        service({ audits: pausedAudits(pause) }),
+        'leave',
+        input,
+      );
+      await pause.reached;
+      const repeated = act(service(), 'leave', input);
+      await settledOrWaiting(db, repeated);
+      pause.release();
+      await winner;
+      await expect(repeated).resolves.toMatchObject({
+        kind: 'replayed',
+        operation: { resourceId: first.membership.id },
+      });
+    });
+  }, 120_000);
+
+  // Fails if someone drops the new Admin's key share from the save that
+  // promotes them, in the request or in its recovery: the last other Admin
+  // would count an account that is being disabled.
+  it.each(['request', 'recovery'] as const)(
+    'does not count a member promoted by the %s while support disables them',
+    async (promotedBy) => {
+      await withTwoAdmins(
+        async ({ db, graph, first, second, service, act }) => {
+          await db
+            .updateTable('organization_memberships')
+            .set({ role: 'member' })
+            .where('id', '=', second.membership.id)
+            .execute();
+          const promotion = { actor: first, target: second };
+          if (promotedBy === 'recovery') {
+            await act(
+              service({ providerAnswers: false }),
+              'promote',
+              promotion,
+            );
+          }
+          const pause = pauseOnce();
+          const disabled = disableUser(db, second.user, pausedAudits(pause));
+          await pause.reached;
+          const promoted =
+            promotedBy === 'recovery'
+              ? recoverPromotion(db, graph, second)
+              : act(service(), 'promote', promotion);
+          const leaving = promoted.then(() =>
+            act(service(), 'leave', { actor: first, target: first }),
+          );
+          await settledOrWaiting(db, leaving);
+          pause.release();
+          await disabled;
+          await expect(leaving).rejects.toMatchObject({
+            code: 'LAST_ADMIN_REQUIRED',
+          });
+          expect(await activeAdmins(db)).toEqual([first.user.id]);
+        },
+      );
+    },
+    120_000,
+  );
 });

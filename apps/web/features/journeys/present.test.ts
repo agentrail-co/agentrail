@@ -206,6 +206,100 @@ describe('who built the agent, as the journey’s header says it', () => {
       mixed: null,
       operator: null,
       wire: null,
+      wireUnconfirmed: false,
     });
+  });
+
+  // This test fails if someone stops flagging a declared harness whose
+  // readable MCP calls matched no wire row (or were outnumbered) as
+  // unconfirmed on wire, or falsely flags a verified/observed/unreadable one.
+  it('marks a declared harness as unconfirmed on wire only when readable calls did not confirm it', () => {
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('declared'),
+          harnessState: {
+            state: 'named',
+            names: ['Codex'],
+            versions: [],
+            wire: 'no_match',
+            row: null,
+            alsoDeclared: false,
+          },
+          wireReading: reading({ state: 'no_match', read: 4 }),
+        }),
+      ).wireUnconfirmed,
+    ).toBe(true);
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('declared'),
+          wireReading: reading({
+            state: 'outnumbered',
+            read: 10,
+            matched: 1,
+            harness: 'Codex',
+          }),
+        }),
+      ).wireUnconfirmed,
+    ).toBe(true);
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('declared'),
+          harnessState: {
+            state: 'named',
+            names: ['Codex'],
+            versions: [],
+            wire: 'not_read',
+            row: null,
+            alsoDeclared: false,
+          },
+          wireReading: null,
+        }),
+      ).wireUnconfirmed,
+    ).toBe(false);
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('observed'),
+          wireReading: reading({
+            state: 'matched',
+            read: 4,
+            matched: 4,
+            harness: 'Codex',
+          }),
+        }),
+      ).wireUnconfirmed,
+    ).toBe(false);
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('declared'),
+          harnessState: {
+            state: 'named',
+            names: ['acme-agent'],
+            versions: ['1.0.0'],
+            wire: 'matched',
+            row: { name: 'Codex', measuredOn: '0.166.0' },
+            alsoDeclared: false,
+          },
+          wireReading: reading({
+            state: 'matched',
+            read: 4,
+            matched: 4,
+            harness: 'Codex',
+          }),
+        }),
+      ).wireUnconfirmed,
+    ).toBe(false);
+    expect(
+      whoBuilt(
+        behaviour({
+          ...named('verified'),
+          wireReading: reading({ state: 'no_match', read: 4 }),
+        }),
+      ).wireUnconfirmed,
+    ).toBe(false);
   });
 });

@@ -74,7 +74,7 @@ function firstProductName(userAgent: string): string {
  * Null where that is no clean name: a browser's first token is `Mozilla`,
  * which names no one.
  */
-function ownName(userAgent: string): string | null {
+export function ownName(userAgent: string): string | null {
   const written =
     COMPATIBLE.exec(userAgent)?.[1] ??
     (BROWSER_SHAPED.test(userAgent) ? null : firstProductName(userAgent));

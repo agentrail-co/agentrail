@@ -13,7 +13,6 @@ import {
   nextPage,
   required,
   result,
-  UNTRUSTED_NOTICE,
   workspaceResolver,
   type AgentToolServices,
   type ToolHandler,
@@ -108,9 +107,8 @@ export function createFeedbackToolHandlers(
       const tests = page.items.filter((report) => report.test);
       const real = page.items.filter((report) => !report.test);
       return result(
-        `${countOf(real, 'report')}${tests.length > 0 ? ` and ${countOf(tests, 'test report')}` : ''}, newest first.${nextPage(page)} ${UNTRUSTED_NOTICE}`,
+        `${countOf(real, 'report')}${tests.length > 0 ? ` and ${countOf(tests, 'test report')}` : ''}, newest first.${nextPage(page)}`,
         page,
-        true,
       );
     },
   };

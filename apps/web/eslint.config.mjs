@@ -179,9 +179,10 @@ const webConfig = [
   },
   {
     // Sign-in codes and reset links go to Customer.io from the server while
-    // the person waits (lib/auth/auth-email.ts). That is a vendor call, not
+    // the person waits (lib/auth/auth-email.ts), and analytics events go to
+    // PostHog (lib/analytics/posthog-proxy.ts). Those are vendor calls, not
     // traffic to the Argus API, so only the transport selectors are lifted.
-    files: ['lib/auth/auth-email.ts'],
+    files: ['lib/auth/auth-email.ts', 'lib/analytics/posthog-proxy.ts'],
     rules: { 'no-restricted-syntax': ['error', ...cacheSyntax] },
   },
 ];

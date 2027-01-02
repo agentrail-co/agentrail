@@ -6,9 +6,10 @@ client name. For example, a verified Codex request still counts as Codex
 when the caller labels itself `probe`.
 
 Web Bot Auth verification for additional signers is opt-in. A verified
-signature from the exact host `muse.ai` identifies Muse. A subdomain or an
-unsigned browser request provides no such proof. Plain browser traffic from
-Muse or Instinct can look the same as an ordinary browser, so Agentrail
+signature from the exact host `muse.ai` verifies Muse; requests carrying the
+`Muse-PersonalAgent/<version>` user-agent token declare Muse. A subdomain or
+an unsigned plain browser request provides no such proof: plain browser
+traffic from Muse or Instinct looks like an ordinary browser, so Agentrail
 leaves the product name unknown without identifying evidence.
 
 The SDK contract lists the default key directories and the opt-in signers

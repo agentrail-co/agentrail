@@ -339,6 +339,33 @@ describe('who walked a journey', () => {
     ).toMatchObject({ kind: 'person', basis: 'verified', signedIn: true });
   });
 
+  // Fails if someone reads a person's hand on a headless browser's page, which
+  // nobody can use: a script that moved the pointer well would be a person.
+  // The same verdict on a browser with a window is still a person's, and
+  // software's verdict on a headless one is still an agent's.
+  it('takes no person from a headless browser', () => {
+    const headless =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.0.0 Safari/537.36';
+    const page = (userAgent: string, driver: ActorStep['driver']) => ({
+      ...step({ userAgent }, null, driver),
+      surface: 'browser' as const,
+      kind: 'page.view',
+    });
+    expect(actorOf([page(headless, 'person')])).toEqual({
+      kind: 'unknown',
+      name: null,
+      basis: null,
+      signedIn: false,
+    });
+    expect(
+      actorOf([page(headless, 'person'), page(CHROME, 'person')]),
+    ).toMatchObject({ kind: 'person', basis: 'observed' });
+    expect(actorOf([page(headless, 'agent')])).toMatchObject({
+      kind: 'agent',
+      basis: 'observed',
+    });
+  });
+
   // Fails if someone lets Claude Desktop's browser outrank a person's own
   // signs (a person browsing in it under their account would read as an
   // agent), stops naming it where nothing else says who drove (a Claude
@@ -845,6 +872,12 @@ describe('a crawler', () => {
     expect(actorOf([step({ userAgent: GPTBOT })])).toEqual({
       kind: 'crawler',
       name: 'GPTBot',
+      basis: 'declared',
+      signedIn: false,
+    });
+    expect(actorOf([step({ userAgent: 'GrokBot-LinkPreview/1.0' })])).toEqual({
+      kind: 'crawler',
+      name: 'GrokBot-LinkPreview',
       basis: 'declared',
       signedIn: false,
     });
@@ -1356,6 +1389,11 @@ describe('personal agents', () => {
       'Grok Bot’s browser, signed by Cursor',
       signedBy('https://cursorusercontent.com', LINUX_CHROME(151)),
       { kind: 'agent', name: 'Cursor', basis: 'verified' },
+    ],
+    [
+      'Muse, by its personal-agent token',
+      step({ userAgent: 'Muse-PersonalAgent/0.3' }),
+      { kind: 'agent', name: 'Muse', basis: 'declared' },
     ],
     [
       'Muse, signed',

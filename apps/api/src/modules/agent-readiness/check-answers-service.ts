@@ -1,4 +1,5 @@
 import {
+  linkInput,
   modelInput,
   type QuestionAnswer,
   type SiteEvidence,
@@ -12,6 +13,7 @@ import {
   type ReadinessSiteFacts,
 } from '@agentrail/contracts';
 
+import { xmlText } from '../../domain/xml-text.js';
 import { InvariantViolationError } from '../../errors/invariant-violation-error.js';
 import type { ClefDecider } from '../../ports/clef.js';
 import {
@@ -66,6 +68,18 @@ export interface ReadinessCheckAnswersService {
   ): Promise<ReadinessCheckAnswers>;
 }
 
+/** What each question reads of the homepage. */
+const QUESTION_INPUT: Readonly<
+  Record<ReadinessCheckQuestion, (evidence: ReadableSiteEvidence) => string>
+> = {
+  'public-api-docs': (evidence) => linkInput(evidence, xmlText),
+  // Links cannot show whether a developer gets keys without emailing anyone;
+  // the page's text can ("Join the waitlist"). Read as version 1 was measured:
+  // the text is as the site wrote it, unescaped.
+  'developer-portal': (evidence) => modelInput(evidence),
+  'onboarding-signals': (evidence) => modelInput(evidence, xmlText),
+};
+
 /** Why nothing was asked, in words the check's sentence shows. */
 function notAsked(
   evidence: SiteEvidence,
@@ -104,7 +118,7 @@ export function createReadinessCheckAnswersService(deps: {
         asked: `${question.id}@${String(question.version)}`,
         question: question.question,
         offered: question.answers,
-        state: checkQuestionState(evidence.site, modelInput(evidence)),
+        state: checkQuestionState(evidence.site, QUESTION_INPUT[key](evidence)),
         lastAttempt,
       });
     },
