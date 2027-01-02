@@ -127,7 +127,8 @@ export function kindOf(schema: PropertySchema): {
   kind: ValueKind;
   nullable: boolean;
 } {
-  const types = typesOf(schema);
+  // A union of two strings, such as an enum or a URL, is still one kind.
+  const types = [...new Set(typesOf(schema))];
   const nullable = types.includes('null');
   const [only, ...others] = types.filter((type) => type !== 'null');
   if (only === undefined || others.length > 0)
