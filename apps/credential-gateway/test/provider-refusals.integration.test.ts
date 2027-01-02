@@ -597,6 +597,194 @@ describe('a provider that refuses a call', () => {
     expect(asked).toBe(1);
     expect(usage.refusals).toEqual([]);
   });
+
+  // Fails if someone leaves `incoming` paused after an early 429 close on the
+  // first try (the upload's `end` event never arrives, so `bodyRead` hangs past
+  // `holdMs` instead of retrying with the complete request body).
+  it('resumes the client upload and retries after an early 429 close', async () => {
+    const firstHalf = Buffer.alloc(100_000, 'a');
+    const secondHalf = Buffer.alloc(100_000, 'b');
+    const fullBody = Buffer.concat([firstHalf, secondHalf]);
+    const received: Buffer[] = [];
+    let firstClosed!: () => void;
+    const providerClosed = new Promise<void>((resolve) => {
+      firstClosed = resolve;
+    });
+    let asked = 0;
+    const provider = await listening(
+      createHttpServer((incoming: IncomingMessage, response) => {
+        asked += 1;
+        if (asked === 1) {
+          response.writeHead(429, {
+            'content-type': 'application/json',
+            'retry-after': '0',
+            connection: 'close',
+          });
+          response.end(RATE_LIMITED, () => {
+            incoming.socket.once('close', firstClosed);
+            incoming.socket.destroy();
+          });
+          return;
+        }
+        const chunks: Buffer[] = [];
+        incoming.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        incoming.on('end', () => {
+          received.push(Buffer.concat(chunks));
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end('{"id":"ok"}');
+        });
+      }),
+    );
+    const { port, token, lines, usage } = await gatewayReaching(provider, {
+      refusalHoldMs: 4_000,
+    });
+
+    const startedAt = Date.now();
+    const client = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: `/r/${token}/v1/messages`,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(fullBody.length),
+      },
+    });
+    const answerPromise = new Promise<{
+      status: number;
+      body: string;
+      at: number;
+    }>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        client.destroy();
+        reject(new Error('gateway did not answer within 5000ms'));
+      }, 5_000);
+      client.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      client.on('response', (response) => {
+        let text = '';
+        response.on('data', (chunk: Buffer) => {
+          text += chunk.toString('utf8');
+        });
+        response.on('end', () => {
+          clearTimeout(timer);
+          resolve({
+            status: response.statusCode ?? 0,
+            body: text,
+            at: Date.now(),
+          });
+        });
+      });
+    });
+
+    try {
+      client.write(firstHalf);
+      await providerClosed;
+      await vi.waitFor(() => {
+        expect(usage.refusals).toHaveLength(1);
+      });
+      // Give the gateway's upstream socket close handler a moment to run and
+      // unpipe/pause `incoming` before the second half arrives.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      client.end(secondHalf);
+
+      const answer = await answerPromise;
+
+      expect(answer).toMatchObject({ status: 200, body: '{"id":"ok"}' });
+      expect(answer.at - startedAt).toBeLessThan(4_000);
+      expect(asked).toBe(2);
+      expect(received).toHaveLength(1);
+      expect(received[0]?.equals(fullBody)).toBe(true);
+      expect(callLine(lines)).toMatchObject([{ status: 200, attempts: 2 }]);
+    } finally {
+      client.destroy();
+    }
+  });
+
+  // Fails if someone waits for `readyToAskAgain()` without bounding it by the
+  // remaining hold time: if a client stops uploading after a 429, the gateway
+  // hangs past `holdMs` instead of forwarding the last refusal.
+  it('forwards the last refusal at the hold bound when the upload never ends', async () => {
+    let asked = 0;
+    const provider = await listening(
+      createHttpServer((incoming: IncomingMessage, response) => {
+        asked += 1;
+        response.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after-ms': '20',
+          connection: 'close',
+        });
+        response.end(RATE_LIMITED, () => {
+          incoming.socket.destroy();
+        });
+      }),
+    );
+    const { port, token, lines } = await gatewayReaching(provider, {
+      refusalHoldMs: 300,
+    });
+
+    const startedAt = Date.now();
+    const client = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: `/r/${token}/v1/messages`,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': '1000',
+      },
+    });
+    const answerPromise = new Promise<{
+      status: number;
+      body: string;
+      at: number;
+    }>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        client.destroy();
+        reject(new Error('gateway hung past holdMs waiting for upload'));
+      }, 2_000);
+      client.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      client.on('response', (response) => {
+        let text = '';
+        response.on('data', (chunk: Buffer) => {
+          text += chunk.toString('utf8');
+        });
+        response.on('end', () => {
+          clearTimeout(timer);
+          resolve({
+            status: response.statusCode ?? 0,
+            body: text,
+            at: Date.now(),
+          });
+        });
+      });
+    });
+
+    try {
+      client.write('{"partial":');
+      const answer = await answerPromise;
+
+      expect(answer).toMatchObject({ status: 429, body: RATE_LIMITED });
+      expect(answer.at - startedAt).toBeLessThan(1_500);
+      expect(asked).toBe(1);
+      const [line] = callLine(lines);
+      expect(line).toMatchObject({
+        status: 429,
+        attempts: 1,
+        refusal: 'rate_limit',
+      });
+      expect(line).not.toHaveProperty('ended');
+    } finally {
+      client.destroy();
+    }
+  });
 });
 
 /** An upgrade through the gateway; everything the client receives. */

@@ -158,8 +158,7 @@ export async function holdThroughRefusals<T>(input: {
   const { stop } = input;
   let attempts = 0;
   let waitedMs = 0;
-  let heldSince: number | undefined;
-  let last: { answer: ReadAnswer; refusal: Refusal } | undefined;
+  let last: { answer: ReadAnswer; refusal: Refusal; since: number } | undefined;
 
   const answer = (
     read: ReadAnswer,
@@ -186,6 +185,37 @@ export async function holdThroughRefusals<T>(input: {
   };
 
   /**
+   * `work`, waited on for at most `ms`: `done` once it settles, `timeout`
+   * when the time ran out first, or what stopped the call.
+   */
+  const within = async (
+    work: Promise<void>,
+    ms: number,
+  ): Promise<
+    | { readonly kind: 'done' }
+    | { readonly kind: 'timeout' }
+    | { readonly kind: 'stopped'; readonly why: WaitEnd }
+  > => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const outcome = await stop.race(
+        Promise.race([
+          work.then(() => true),
+          new Promise<false>((resolve) => {
+            timer = setTimeout(() => {
+              resolve(false);
+            }, ms);
+          }),
+        ]),
+      );
+      if (!outcome.done) return { kind: 'stopped', why: outcome.why };
+      return outcome.value ? { kind: 'done' } : { kind: 'timeout' };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /**
    * The refusal sent, waited on for at most `ms`: `taken` once the control
    * plane has it, `untaken` when the time ran out first, or what stopped the
    * call. Its sending goes on after either, until the control plane has it.
@@ -198,26 +228,23 @@ export async function holdThroughRefusals<T>(input: {
     | { readonly kind: 'untaken' }
     | { readonly kind: 'stopped'; readonly why: WaitEnd }
   > => {
-    let timer: NodeJS.Timeout | undefined;
-    const outcome = await stop.race(
-      Promise.race([
-        input.onRefusal(observed).then(() => true),
-        new Promise<false>((resolve) => {
-          timer = setTimeout(() => {
-            resolve(false);
-          }, ms);
-        }),
-      ]),
-    );
-    clearTimeout(timer);
-    if (!outcome.done) return { kind: 'stopped', why: outcome.why };
-    return outcome.value ? { kind: 'taken' } : { kind: 'untaken' };
+    const outcome = await within(input.onRefusal(observed), ms);
+    if (outcome.kind === 'done') return { kind: 'taken' };
+    if (outcome.kind === 'timeout') return { kind: 'untaken' };
+    return outcome;
   };
 
   for (;;) {
     if (last !== undefined) {
-      const ready = await stop.race(input.readyToAskAgain());
-      if (!ready.done) return answer(last.answer, last.refusal, ready.why);
+      const left = last.since + input.holdMs - input.now();
+      if (left <= 0) return answer(last.answer, last.refusal, undefined);
+      const ready = await within(input.readyToAskAgain(), left);
+      if (ready.kind === 'stopped') {
+        return answer(last.answer, last.refusal, ready.why);
+      }
+      if (ready.kind === 'timeout') {
+        return answer(last.answer, last.refusal, undefined);
+      }
     }
     attempts += 1;
     const outcome = await input.attempt(attempts);
@@ -233,7 +260,8 @@ export async function holdThroughRefusals<T>(input: {
       now: read.at,
     });
     if (refusal === undefined) return answer(read, undefined, undefined);
-    last = { answer: read, refusal };
+    const since = last?.since ?? read.at;
+    last = { answer: read, refusal, since };
     const wait =
       refusal.kind === 'wait'
         ? waitBeforeAsking(refusal, attempts - 1, input.random)
@@ -248,11 +276,7 @@ export async function holdThroughRefusals<T>(input: {
       inStream: false,
     };
 
-    heldSince ??= read.at;
-    const taken = await record(
-      observed,
-      heldSince + input.holdMs - input.now(),
-    );
+    const taken = await record(observed, since + input.holdMs - input.now());
     if (taken.kind === 'stopped') {
       return answer(read, refusal, taken.why, true);
     }
@@ -261,7 +285,7 @@ export async function holdThroughRefusals<T>(input: {
     }
     if (wait === undefined) return answer(read, refusal, undefined);
 
-    const left = heldSince + input.holdMs - input.now();
+    const left = since + input.holdMs - input.now();
     if (wait >= left) return answer(read, refusal, undefined);
     const waitFrom = input.now();
     const ended = await stop.wait(wait);

@@ -192,6 +192,11 @@ export async function forwardRequest(input: {
       const settle = (outcome: AttemptOutcome<Streamed>): void => {
         if (settled) return;
         settled = true;
+        if (first && outcome.kind === 'read') {
+          input.incoming.unpipe(upstream);
+          input.incoming.resume();
+          if (!upstream.writableEnded) upstream.destroy();
+        }
         if (outcome.kind === 'done') answered = true;
         clearTimeout(waitingForHeaders);
         detach();
@@ -420,6 +425,7 @@ export async function forwardRequest(input: {
     const ended = stop.reason();
 
     if (held.kind === 'answer') {
+      kept = undefined;
       // The provider's answer as it came, refusal or not, whenever the
       // client is still there to take it.
       if (held.ended !== 'client_gone' && ended !== 'client_gone') {
