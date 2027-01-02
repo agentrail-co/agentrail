@@ -11,9 +11,9 @@ export interface RecorderProgram {
 
 /**
  * The recorder's one package, installed in the sandbox at exactly this
- * version. The API never loads it: it is the API's development dependency
- * only so the recorder type-checks, at the same version (a test holds the
- * two together).
+ * version. It is also the API's own dependency, at the same version (a test
+ * holds the two together): the recorder type-checks against it, and the
+ * Docker sandboxes' credential gateway runs on it.
  */
 export const RECORDER_DEPENDENCIES: Readonly<Record<string, string>> = {
   'http-mitm-proxy': '1.1.0',

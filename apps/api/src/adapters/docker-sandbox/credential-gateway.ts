@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { Agent as HttpAgent, type IncomingMessage } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import { createRequire } from 'node:module';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,35 @@ import { hostedUrlPolicy } from '@agentrail/readiness-probe';
 class SandboxGatewayError extends Error {
   override readonly name = 'SandboxGatewayError';
 }
+
+interface Certificate {
+  readonly validity: { readonly notBefore: Date; notAfter: Date };
+  sign: (...input: unknown[]) => void;
+}
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+/**
+ * http-mitm-proxy dates a certificate from yesterday and ends it today, in the
+ * year after yesterday's. On 1 January that is this same moment, so every
+ * certificate it makes that day has expired when it is written, and every
+ * secure connection through the proxy fails. 1.1.0 is its newest version, so
+ * the end is set here, as each certificate is signed: a year from its start.
+ * The journey recorder (`agent-journeys/sandbox/recorder.ts`) does the same: it
+ * is uploaded to its sandbox alone, so it cannot share the code.
+ */
+const { pki } = createRequire(
+  createRequire(import.meta.url).resolve('http-mitm-proxy'),
+)('node-forge') as { pki: { createCertificate: () => Certificate } };
+const createCertificate = pki.createCertificate;
+pki.createCertificate = () => {
+  const certificate = createCertificate();
+  const sign = certificate.sign;
+  certificate.sign = (...input) => {
+    const { validity } = certificate;
+    validity.notAfter = new Date(validity.notBefore.getTime() + YEAR_MS);
+    sign(...input);
+  };
+  return certificate;
+};
 
 function proxyAuthorization(
   request: IncomingMessage | undefined,
