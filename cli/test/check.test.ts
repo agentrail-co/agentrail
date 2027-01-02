@@ -123,6 +123,45 @@ describe('agentrail check', () => {
     );
   });
 
+  // Fails if an empty CI input silently becomes --fail-below 0,
+  // or if invalid numeric options allow the scan to read the site.
+  it.each([
+    ['--fail-below', ''],
+    ['--fail-below', '   '],
+    ['--timeout', ''],
+    ['--timeout', '   '],
+  ])('rejects blank numeric option %s with value %j', async (flag, value) => {
+    site.requests.length = 0;
+    const run = io();
+    expect(
+      await runCheck(run.io, [site.origin, `${flag}=${value}`]),
+    ).toBe(EXIT.usage);
+    expect(run.stderr()).toContain(`${flag} takes a number`);
+    expect(run.stdout()).toBe('');
+    expect(site.requests).toEqual([]);
+  });
+
+  // Fails if a valid fractional timeout reaches AbortSignal.timeout
+  // as a non-integer number of milliseconds and crashes the scan.
+  it('accepts a fractional timeout and an explicit zero threshold', async () => {
+    site.requests.length = 0;
+    const run = io();
+    expect(
+      await runCheck(run.io, [
+        site.origin,
+        '--timeout=30.0005',
+        '--fail-below=0',
+        '--format',
+        'json',
+      ]),
+    ).toBe(EXIT.ok);
+    expect(site.requests.length).toBeGreaterThan(0);
+    expect(JSON.parse(run.stdout()) as unknown).toMatchObject({
+      exitCode: EXIT.ok,
+      failBelow: 0,
+    });
+  });
+
   // Fails if a bad flag, a URL that is not one, or a URL the local policy
   // refuses stops exiting 2, or if any of them sends a request.
   it.each([
