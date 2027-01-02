@@ -79,14 +79,16 @@ export function listTopicsPage(
   let query = liveTopics(executor, input).selectAll();
   const cursor = input.cursor;
   if (cursor) {
-    query = query.where((expression) =>
-      expression.or([
-        expression('created_at', '>', cursor.createdAt),
-        expression.and([
-          expression('created_at', '=', cursor.createdAt),
-          expression('id', '>', cursor.id),
-        ]),
-      ]),
+    // PostgreSQL preserves microseconds that Date drops. Deleted topics
+    // retain their row, so the scoped boundary remains available after delete.
+    const boundary = executor
+      .selectFrom('topics as boundary')
+      .select('boundary.created_at')
+      .where('boundary.org_id', '=', input.orgId)
+      .where('boundary.workspace_id', '=', input.workspaceId)
+      .where('boundary.id', '=', cursor.id);
+    query = query.where(
+      sql<boolean>`(created_at, id) > (${boundary}, ${cursor.id}::uuid)`,
     );
   }
   return query

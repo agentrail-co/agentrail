@@ -1,11 +1,14 @@
 import type { TopicPage } from '@agentrail/contracts';
-import type { DatabaseRuntime } from '@agentrail/db';
+import { sql, type DatabaseRuntime } from '@agentrail/db';
 import { describe, expect, it } from 'vitest';
 
+import { accessContextService } from '../../src/access/access-context-service.js';
 import { buildApp } from '../../src/app.js';
+import { encodeTimestampIdCursor } from '../../src/domain/keyset-cursor.js';
 import type { AuthTenantDependencies } from '../../src/modules/routes.js';
 import { createSimulationCatalogueService } from '../../src/modules/simulations/catalogue-service.js';
 import { ensureProductTopics } from '../../src/modules/topics/index.js';
+import { createTopicService } from '../../src/modules/topics/service.js';
 import type { ApiConfig } from '../../src/plugins/config.js';
 import type { AuthenticatedPrincipal } from '../../src/ports/external-auth-access-token.js';
 import {
@@ -70,6 +73,46 @@ function buildTopicApp(input: {
     database: databaseWithoutClose(input.runtime),
     authTenant,
   });
+}
+
+/** A workspace, its Admin, and the topic list agents read. */
+async function topicList(runtime: DatabaseRuntime) {
+  const graph = await insertActiveOrganizationGraph(runtime.db);
+  const context = accessContextService.requireAdmin(
+    await accessContextService.requireOrganization(
+      runtime.db,
+      principal({
+        externalAuthUserId: graph.user.external_auth_id,
+        externalAuthOrgId: graph.organization.external_auth_id!,
+      }),
+    ),
+  );
+  return {
+    context,
+    userId: graph.user.id,
+    scope: { org_id: graph.organization.id, workspace_id: graph.workspace.id },
+    topics: createTopicService({ database: runtime.db }),
+  };
+}
+
+/** Topics as generation makes them: one statement, one time in microseconds. */
+async function insertTopicsMadeTogether(
+  runtime: DatabaseRuntime,
+  scope: { org_id: string; workspace_id: string },
+  count: number,
+): Promise<string[]> {
+  const rows = await runtime.db
+    .insertInto('topics')
+    .values(
+      Array.from({ length: count }, (_, index) => ({
+        ...scope,
+        name: `Topic ${String(index)}`,
+        created_at: sql<Date>`'2026-01-01T00:00:00.123456Z'::timestamptz`,
+      })),
+    )
+    .returning('id')
+    .execute();
+  return rows.map(({ id }) => id).sort();
 }
 
 describe('topics', () => {
@@ -172,6 +215,70 @@ describe('topics', () => {
       ).toEqual([created[2]!.id, created[0]!.id, twinId, created[1]!.id]);
 
       await app.close();
+    });
+  }, 120_000);
+
+  // Fails if the page boundary rounds PostgreSQL's microseconds down to Date's
+  // milliseconds: a page then starts with the topics the last one ended with,
+  // and topics made together repeat one page forever.
+  it('pages topics made in one statement once each, even when the cursor topic is deleted', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const { context, scope, topics } = await topicList(runtime);
+      const expected = await insertTopicsMadeTogether(runtime, scope, 3);
+      const first = await topics.list(context, scope.workspace_id, {
+        limit: 1,
+      });
+      expect(first.items.map(({ id }) => id)).toEqual(expected.slice(0, 1));
+      await topics.delete(
+        context,
+        { workspaceId: scope.workspace_id, topicId: expected[0]! },
+        null,
+      );
+      const second = await topics.list(context, scope.workspace_id, {
+        limit: 1,
+        cursor: first.nextCursor!,
+      });
+      expect(second.items.map(({ id }) => id)).toEqual(expected.slice(1, 2));
+      const third = await topics.list(context, scope.workspace_id, {
+        limit: 1,
+        cursor: second.nextCursor!,
+      });
+      expect(third.items.map(({ id }) => id)).toEqual(expected.slice(2));
+      expect(third.nextCursor).toBeNull();
+    });
+  }, 120_000);
+
+  // Fails if the lookup of the cursor's topic loses its workspace filter:
+  // another workspace's topic, older than these, would then place the page.
+  it('does not read a cursor topic of another workspace or organization', async () => {
+    await withApiDatabaseTestFixture(async ({ runtime }) => {
+      const own = await topicList(runtime);
+      await own.topics.create(own.context, own.scope.workspace_id, {
+        name: 'Caching',
+      });
+      const sibling = await workspaceBuilder({
+        orgId: own.scope.org_id,
+        createdBy: own.userId,
+      }).insert(runtime.db);
+      const other = await topicList(runtime);
+      for (const scope of [
+        { org_id: own.scope.org_id, workspace_id: sibling.id },
+        other.scope,
+      ]) {
+        const [id] = await insertTopicsMadeTogether(runtime, scope, 1);
+        const page = await own.topics.list(
+          own.context,
+          own.scope.workspace_id,
+          {
+            limit: 50,
+            cursor: encodeTimestampIdCursor('topics', {
+              createdAt: new Date('2026-01-01T00:00:00.000Z'),
+              id: id!,
+            }),
+          },
+        );
+        expect(page).toEqual({ items: [], nextCursor: null });
+      }
     });
   }, 120_000);
 
