@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // `agentrail check` loads only the check: never the session, telemetry or
 // update-check code the signed-in commands load, so it contacts nothing but
-// the site it scans. Every other command loads the full program.
+// the site it scans. `agentrail explain` loads only the catalog, and contacts
+// nothing. Every other command loads the full program.
 const argv = process.argv.slice(2);
 
 /** Node leaves `isTTY` undefined, not false, on a stream that is no terminal. */
@@ -24,6 +25,9 @@ if (argv[0] === 'check') {
     },
     argv.slice(1),
   );
+} else if (argv[0] === 'explain') {
+  const { runExplain } = await import('./commands/explain.js');
+  process.exitCode = runExplain(process, argv.slice(1));
 } else {
   const [{ run }, { processRuntime }] = await Promise.all([
     import('./program.js'),

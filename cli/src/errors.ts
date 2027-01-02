@@ -34,6 +34,13 @@ export class CliError extends Error {
   }
 }
 
+/** Whether `parseArgs` refused the command line, not a bug's TypeError. */
+export function isParseArgsError(error: unknown): error is TypeError {
+  if (!(error instanceof TypeError)) return false;
+  const { code } = error as TypeError & { code?: unknown };
+  return typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS_');
+}
+
 /**
  * What the innermost cause of a failure says, for a message the user sees:
  * `connect ECONNREFUSED 127.0.0.1:443`, `CERT_HAS_EXPIRED: certificate has

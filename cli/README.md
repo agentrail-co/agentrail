@@ -62,6 +62,14 @@ a GitHub Job Summary, and `--fail-below <n>` fails CI under a score.
 `agentrail check --help` lists every option. In GitHub Actions, use the
 [Agentrail Readiness Action](https://github.com/agentrail-co/agentrail/tree/main/action#readme).
 
+`agentrail explain <check-id>` prints one check's layer, points, summary and
+fix guidance from the catalog in the package, without any request
+(`--format json` for scripts):
+
+```sh
+npx agentrail-cli explain ard-catalog
+```
+
 ## Signed-in commands
 
 ### Agentrail Cloud
