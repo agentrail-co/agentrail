@@ -496,8 +496,8 @@ importers:
         specifier: 14.20.0
         version: 14.20.0
       content-disposition:
-        specifier: 2.0.1
-        version: 2.0.1
+        specifier: 3.1.0
+        version: 3.1.0
       graphql:
         specifier: 16.13.1
         version: 16.13.1
@@ -578,8 +578,8 @@ importers:
         specifier: 14.20.0
         version: 14.20.0
       content-disposition:
-        specifier: 2.0.1
-        version: 2.0.1
+        specifier: 3.1.0
+        version: 3.1.0
       graphql:
         specifier: 16.13.1
         version: 16.13.1
@@ -5015,10 +5015,6 @@ packages:
 
   content-disposition@1.0.1:
     resolution: {integrity: sha512-oIXISMynqSqm241k6kcQ5UwttDILMK4BiurCfGEREw6+X9jkkpEe5T9FZaApyLGGOnFuyMWZpdolTXMtvEJ08Q==}
-    engines: {node: '>=18'}
-
-  content-disposition@2.0.1:
-    resolution: {integrity: sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==}
     engines: {node: '>=18'}
 
   content-disposition@3.1.0:
@@ -12873,8 +12869,6 @@ snapshots:
   confusing-browser-globals@1.0.11: {}
 
   content-disposition@1.0.1: {}
-
-  content-disposition@2.0.1: {}
 
   content-disposition@3.1.0: {}
 
