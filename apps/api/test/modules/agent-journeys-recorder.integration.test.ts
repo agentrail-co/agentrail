@@ -55,10 +55,12 @@ const secure = () => new Promise((resolve, reject) => {
   http.request({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: 'example.com:443' })
     .on('error', reject)
     .on('connect', (_response, socket) => {
-      const connection = tls.connect({ socket, servername: 'example.com', rejectUnauthorized: false }, () => {
-        connection.destroy();
-        resolve();
-      }).on('error', reject);
+      // Whether this machine's clock accepts the certificate is not the
+      // question: by either event the proxy has made it.
+      const connection = tls.connect({ socket, servername: 'example.com' });
+      connection.on('secureConnect', () => connection.destroy());
+      connection.on('error', () => connection.destroy());
+      connection.on('close', resolve);
     })
     .end();
 });

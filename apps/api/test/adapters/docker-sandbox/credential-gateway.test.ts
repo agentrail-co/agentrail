@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { get, request } from 'node:http';
 import type { Socket } from 'node:net';
+import { dirname, join } from 'node:path';
 import { connect } from 'node:tls';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
@@ -80,21 +81,21 @@ it('makes certificates that outlast the day on 1 January', async () => {
       },
     }).end();
     const [, socket] = (await once(tunnel, 'connect')) as [unknown, Socket];
-    // Only the dates are read: TLS checks them against the machine's own
-    // clock, which the test does not move.
-    const secure = connect({
-      socket,
-      servername: 'example.com',
-      rejectUnauthorized: false,
-    });
-    await once(secure, 'secureConnect');
-    const site = secure.getPeerX509Certificate();
-    secure.destroy();
+    // The client does not trust the gateway's root and hangs up, but by then
+    // the gateway has made the site's certificate and is saving it.
+    const secure = connect({ socket, servername: 'example.com' });
+    await expect(once(secure, 'secureConnect')).rejects.toThrow();
 
     const root = new X509Certificate(await readFile(gateway.caFile));
+    const site = await vi.waitFor(
+      async () =>
+        new X509Certificate(
+          await readFile(join(dirname(gateway.caFile), 'example.com.pem')),
+        ),
+    );
     const tomorrow = now.getTime() + 24 * 60 * 60 * 1000;
     expect(root.validToDate.getTime()).toBeGreaterThan(tomorrow);
-    expect(site?.validToDate.getTime()).toBeGreaterThan(tomorrow);
+    expect(site.validToDate.getTime()).toBeGreaterThan(tomorrow);
   } finally {
     await gateway.close();
   }
