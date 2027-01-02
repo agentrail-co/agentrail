@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.2](https://github.com/agentrail-co/agentrail/compare/cli-v0.3.1...cli-v0.3.2) (2027-01-02)
+
+
+### Features
+
+* **agent-tools:** declare tool content origin and apply notice centrally ([5c1ee36](https://github.com/agentrail-co/agentrail/commit/5c1ee36d18796fbc6a6cd315b6c4b3228b4ff889))
+* **api,readiness:** refine link labels, tool notices, and topic content origin ([be68d7c](https://github.com/agentrail-co/agentrail/commit/be68d7c15869fbd1f8c674684873ace78bd89abb))
+* **api:** ask the API docs question of links only, and say which tools quote outside text ([3c09f4c](https://github.com/agentrail-co/agentrail/commit/3c09f4cc09178059d89d6d6719e079a7c26ca6e7))
+* **cli:** honor NO_COLOR on every command and add --quiet ([6643118](https://github.com/agentrail-co/agentrail/commit/6643118737ab402e8e5ba454d412b65254e51678))
+* journeys and alerts name only proven agents, and linking stops stalling ([930754e](https://github.com/agentrail-co/agentrail/commit/930754ea2198c311ec78183f458517de608942d6))
+
+
+### Bug Fixes
+
+* **readiness:** end a scan at its deadline on sites with very many links ([0ac62f8](https://github.com/agentrail-co/agentrail/commit/0ac62f8ec42d569972ea6a5a851e4fcd39c31d85))
+* **readiness:** end scans at their deadline, and bound what a public scan reads ([0492071](https://github.com/agentrail-co/agentrail/commit/0492071e817c433acbc8ac51f538b40b07a8adeb))
+
 ## [0.3.1](https://github.com/agentrail-co/agentrail/compare/cli-v0.3.0...cli-v0.3.1) (2026-12-16)
 
 
