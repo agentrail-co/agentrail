@@ -130,18 +130,48 @@ export function markedIn(bytes: Buffer, values: readonly string[]): Buffer {
 }
 
 /**
+ * Earliest index at or after `covered` where the remaining bytes are a
+ * non-empty proper prefix of some secret, or `bytes.length` if none can be.
+ */
+function undecidedStart(
+  bytes: Buffer,
+  secrets: readonly Secret[],
+  covered: number,
+  maxHoldBack: number,
+): number {
+  const start = Math.max(covered, bytes.length - maxHoldBack);
+  for (let i = start; i < bytes.length; i += 1) {
+    const first = bytes[i];
+    const tailLen = bytes.length - i;
+    for (const { value } of secrets) {
+      if (
+        tailLen < value.length &&
+        first === value[0] &&
+        bytes.compare(value, 0, tailLen, i, bytes.length) === 0
+      ) {
+        return i;
+      }
+    }
+  }
+  return bytes.length;
+}
+
+/**
  * A stream transform that replaces each of `values`, and each of its escaped
  * forms, with a marker of the same byte length (runtime LLD 9.3). Byte offsets never move, so a tar's
  * headers and a SQLite file stay valid.
  *
- * A match is decided only where the longest value starting there would fit
- * in the bytes seen so far, so the last `longest value − 1` bytes of each
- * chunk are held back, unchanged, until the next. At each position the
- * longest value wins, so a value that starts with another is replaced whole.
+ * A match is decided as soon as no later byte in the chunk could start a
+ * secret: only a trailing suffix that is a proper prefix of a value is held
+ * back until the next chunk. At each position the longest value wins, so a
+ * value that starts with another is replaced whole.
  */
 export function markSecrets(values: readonly string[]): Transform {
   const secrets = secretsOf(values);
-  const holdBack = Math.max(0, ...secrets.map(({ value }) => value.length - 1));
+  const maxHoldBack = Math.max(
+    0,
+    ...secrets.map(({ value }) => value.length - 1),
+  );
   let held = Buffer.alloc(0);
   // Bytes at the start of `held` already inside a replaced match.
   let covered = 0;
@@ -149,7 +179,7 @@ export function markSecrets(values: readonly string[]): Transform {
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       const bytes = Buffer.concat([held, chunk]);
-      const ready = Math.max(0, bytes.length - holdBack);
+      const ready = undecidedStart(bytes, secrets, covered, maxHoldBack);
       const end = replaceIn(bytes, secrets, ready, covered);
       held = bytes.subarray(ready);
       covered = Math.max(0, end - ready);
