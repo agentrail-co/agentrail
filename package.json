@@ -16,6 +16,7 @@
     "test": "pnpm build && pnpm --filter agentrail-cli test && pnpm -r --workspace-concurrency=1 test:unit && pnpm --filter @agentrail/readiness-probe exec vitest run test/local-scan.integration.test.ts && pnpm --filter @agentrail/web --filter @agentrail/web-auth test && vitest run --config scripts/vitest.config.mts",
     "format": "prettier --write .",
     "check:catalog-docs": "node scripts/check-catalog-docs.mts",
+    "check:spec-docs": "node scripts/check-spec-docs.mts",
     "verify:notice": "node scripts/verify-notice.mts",
     "scaffold:check": "node scripts/scaffold-check.mts",
     "e2e:packed": "node scripts/e2e-packed-cli.mts"

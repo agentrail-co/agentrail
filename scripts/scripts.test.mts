@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,6 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { catalogBlock, withBlock } from './check-catalog-docs.mts';
+import { specVersionsPage } from './check-spec-docs.mts';
 import { camelCase, scaffold, testSource } from './scaffold-check.mts';
 import { verifyNotice } from './verify-notice.mts';
 
@@ -40,6 +42,68 @@ describe('check:catalog-docs', () => {
       'utf8',
     );
     expect(withBlock(readme, catalogBlock())).toBe(readme);
+  });
+});
+
+describe('check:spec-docs', () => {
+  const docs = new URL('../docs/', import.meta.url);
+  const specifications = new URL(
+    '../packages/agent-readiness/src/specifications/',
+    import.meta.url,
+  );
+  const json = (path: string): unknown =>
+    JSON.parse(readFileSync(new URL(path, specifications), 'utf8'));
+  const rows = specVersionsPage()
+    .split('\n')
+    .filter((line) => line.startsWith('| ') && line.includes('https://'));
+
+  it('finds docs/specification-versions.md in step with the pinned entries', () => {
+    expect(
+      readFileSync(new URL('specification-versions.md', docs), 'utf8'),
+    ).toBe(specVersionsPage());
+  });
+
+  // Fails if someone drops a source file, or skips the entries that have no
+  // validator (a reference copy, a license text).
+  it('has one row for every lock.json and sources.json entry', () => {
+    const lock = json('lock.json') as { sourceUrl: string }[];
+    const { sources } = json('api-auth/sources.json') as {
+      sources: { url: string }[];
+    };
+    const pinned = [
+      ...lock.map((entry) => entry.sourceUrl),
+      ...sources.map((source) => source.url),
+    ];
+    const listed = rows.map((row) => /<(https:[^>]+)>/u.exec(row)?.[1]);
+    expect(listed.toSorted()).toEqual(pinned.toSorted());
+  });
+
+  // Fails if a path is resolved from the wrong directory: lock.json's are
+  // relative to specifications/, sources.json's to specifications/api-auth/.
+  it('links every row to a file in the repository', () => {
+    for (const row of rows) {
+      const link = /\]\(([^)]+)\)/u.exec(row)?.[1];
+      expect(link, row).toBeDefined();
+      expect(existsSync(new URL(link ?? '', docs)), row).toBe(true);
+    }
+  });
+
+  // Fails if the page points at the pristine upstream copy, or calls a file
+  // nothing validates with a validator.
+  it('tells the validator from a reference copy', () => {
+    const row = (text: string) => rows.find((line) => line.includes(text));
+    expect(row('oas/3.0/schema')).toContain('/api-auth/openapi-3.0.json)');
+    expect(row('/a2a.proto)')).toContain('reference only');
+    expect(row('/a2a-card.json)')).not.toContain('reference only');
+    expect(row('/LICENSE-OpenAPI.txt)')).toContain('reference only');
+  });
+
+  it('refuses a family NOTICE does not name', () => {
+    expect(() =>
+      specVersionsPage(
+        notice.replace('lock.json family: webmcp ', 'lock.json family: gone '),
+      ),
+    ).toThrow(/NOTICE has no block for lock\.json family: webmcp/u);
   });
 });
 

@@ -126,6 +126,7 @@ jobs:
       - run: pnpm test
       - run: pnpm verify:notice
       - run: pnpm check:catalog-docs
+      - run: pnpm check:spec-docs
       - run: pnpm e2e:packed
       - name: Publish
         working-directory: cli
