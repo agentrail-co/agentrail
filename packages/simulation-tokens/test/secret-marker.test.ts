@@ -4,7 +4,7 @@ import { buffer } from 'node:stream/consumers';
 
 import { describe, expect, it } from 'vitest';
 
-import { markSecrets, mintSimulationRunToken } from '../src/index.js';
+import { markedIn, markSecrets, mintSimulationRunToken } from '../src/index.js';
 
 /**
  * The record the runner stores is piped through the marker, so a secret the
@@ -164,5 +164,75 @@ describe('markSecrets', () => {
 
     expect(output.toString()).not.toContain('EXAMPLEKEY');
     expect(output.length).toBe(line.length);
+  });
+
+  // Fails if `markSecrets` holds back `longest secret - 1` bytes on every
+  // chunk: short lines written seconds apart sit buffered until later chunks
+  // or stream end, delaying the newline that triggers timestamping.
+  it('emits each complete line immediately even with a 200-byte secret configured', () => {
+    const longSecret = `sk_test_${'a'.repeat(192)}`;
+    const stream = markSecrets([longSecret]);
+    const emitted: string[] = [];
+    stream.on('data', (chunk: Buffer) => {
+      emitted.push(chunk.toString('utf8'));
+    });
+
+    stream.write('line-one\n');
+    expect(emitted.join('')).toBe('line-one\n');
+
+    stream.write(`has=${longSecret}\n`);
+    expect(emitted.join('')).toBe(
+      `line-one\nhas=[argus-secret${'-'.repeat(longSecret.length - 14)}]\n`,
+    );
+
+    stream.write('line-three\n');
+    expect(emitted.join('')).toBe(
+      `line-one\nhas=[argus-secret${'-'.repeat(longSecret.length - 14)}]
+line-three\n`,
+    );
+    stream.end();
+  });
+
+  // Fails if `markSecrets` holds back more than a possible secret prefix, or
+  // fails to release it once the next chunk rules out the secret.
+  it('holds back only bytes that could start a secret', () => {
+    const longSecret = `sk_test_${'b'.repeat(192)}`;
+    const stream = markSecrets([longSecret]);
+    const emitted: string[] = [];
+    stream.on('data', (chunk: Buffer) => {
+      emitted.push(chunk.toString('utf8'));
+    });
+
+    stream.write('prefix=sk_te');
+    expect(emitted.join('')).toBe('prefix=');
+
+    stream.write('xt\n');
+    expect(emitted.join('')).toBe('prefix=sk_text\n');
+    stream.end();
+  });
+
+  // Fails if prefix-only holdback decides a match before a longer or
+  // overlapping secret is ruled out, or double-masks bytes already replaced.
+  it('matches markedIn byte-for-byte across all chunk splits for overlapping secrets', async () => {
+    const cases = [
+      { input: 'XXABCXYZYY', secrets: ['ABC', 'ABCXYZ'] },
+      { input: 'XABCDEFG', secrets: ['ABCDE', 'CDEFG'] },
+      { input: 'XABCG', secrets: ['ABCDE', '###F'] },
+      { input: 'XABCDEF', secrets: ['ABCDE', '###F', 'CDEFG'] },
+      {
+        input: 'a_sk_test_123456_sk_test_999999\n',
+        secrets: ['sk_test_123456', 'sk_test_999999'],
+      },
+    ];
+    for (const { input, secrets } of cases) {
+      const bytes = Buffer.from(input);
+      const expected = markedIn(bytes, secrets);
+      for (let i = 1; i < bytes.length; i += 1) {
+        expect(await mark(bytes, [i], secrets)).toEqual(expected);
+        for (let j = i + 1; j < bytes.length; j += 1) {
+          expect(await mark(bytes, [i, j], secrets)).toEqual(expected);
+        }
+      }
+    }
   });
 });
