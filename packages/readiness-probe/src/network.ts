@@ -16,7 +16,11 @@ const CONNECT_FALLBACK_CODES = new Set([
   'EHOSTUNREACH',
   'EADDRNOTAVAIL',
   'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
 ]);
+
+/** How long an address may take to connect while another is left to try. */
+const FALLBACK_CONNECT_TIMEOUT_MS = 3_000;
 
 function isConnectFallbackError(error: Error): boolean {
   const code = (error as NodeJS.ErrnoException).code;
@@ -51,6 +55,7 @@ export function guardedNetwork(
   resolve: (hostname: string) => Promise<readonly string[]> = systemLookup,
 ): Network {
   const base = buildConnector({});
+  const withFallback = buildConnector({ timeout: FALLBACK_CONNECT_TIMEOUT_MS });
 
   async function admitted(hostname: string): Promise<readonly string[]> {
     const bare = hostname.replace(/^\[|\]$/g, '');
@@ -83,7 +88,8 @@ export function guardedNetwork(
       );
       return;
     }
-    base(
+    const hasNext = index + 1 < addresses.length;
+    (hasNext ? withFallback : base)(
       {
         ...connection,
         hostname: address,
@@ -91,11 +97,7 @@ export function guardedNetwork(
       },
       (...args) => {
         const [error] = args;
-        if (
-          error !== null &&
-          index + 1 < addresses.length &&
-          isConnectFallbackError(error)
-        ) {
+        if (error !== null && hasNext && isConnectFallbackError(error)) {
           connectNext(addresses, index + 1, connection, servername, callback);
           return;
         }

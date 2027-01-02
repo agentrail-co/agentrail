@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { SiteFailureError } from '../src/errors.js';
 import { guardedNetwork } from '../src/network.js';
@@ -40,6 +40,40 @@ it('falls back to the next admitted address when an earlier address refuses the 
   expect(await response.text()).toBe('ok');
   expect(requests).toBe(1);
 });
+
+// Fails if an address that never answers ends the attempt: where IPv6 is
+// silently dropped, a working site would look unreachable. The first server
+// accepts the connection and never answers the TLS handshake.
+it('falls back to the next admitted address when an earlier address never answers', async () => {
+  const silent = createTcpServer();
+  await new Promise<void>((resolve) =>
+    silent.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const { port: shared } = silent.address() as AddressInfo;
+  let reached = 0;
+  const next = createTcpServer((socket) => {
+    reached += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    next.once('error', reject);
+    next.listen(shared, '::1', () => resolve());
+  });
+
+  const origin = `https://localhost:${shared}`;
+  const policy = localUrlPolicy({ primaryTarget: `${origin}/` });
+  const network = guardedNetwork(policy, () =>
+    Promise.resolve(['127.0.0.1', '::1']),
+  );
+  const started = Date.now();
+  await expect(network.fetch(`${origin}/`)).rejects.toThrow('fetch failed');
+
+  expect(reached).toBe(1);
+  // Undici's own connect timeout is 10 s, most of a request's 15 s.
+  expect(Date.now() - started).toBeLessThan(8_000);
+  silent.close();
+  next.close();
+}, 15_000);
 
 // Fails if multi-address fallback admits a host when any resolved address is
 // blocked by the URL policy (for example a cloud metadata or link-local IP).
